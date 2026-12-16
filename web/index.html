@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base href="$FLUTTER_BASE_HREF">
+    <meta charset="UTF-8">
+    <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="BrightSmile Practice: demo dentist app with fictional data.">
+    <meta name="theme-color" content="#0B1B3F">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="BrightSmile">
+    <link rel="apple-touch-icon" href="icons/Icon-192.png">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="manifest" href="manifest.json">
+    <title>BrightSmile Practice</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0B1B3F; }
+      #splash {
+        position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px;
+        background: linear-gradient(135deg, #0B1B3F 0%, #1A56B8 60%, #2B7DE9 100%);
+        font-family: 'Poppins', system-ui, sans-serif; color: #fff;
+      }
+      #splash img {
+        width: 96px; height: 96px; border-radius: 28px;
+        box-shadow: 0 12px 40px rgba(79, 195, 247, .45);
+        animation: pop 900ms cubic-bezier(.2, 1.4, .4, 1) both;
+      }
+      #splash span { font-size: 20px; font-weight: 600; opacity: 0; animation: fade 600ms 400ms forwards; }
+      @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+      @keyframes fade { to { opacity: 1; } }
+    </style>
+  </head>
+  <body>
+    <div id="splash"><img src="icons/Icon-192.png" alt=""><span>BrightSmile Practice</span></div>
+    <script src="flutter_bootstrap.js" async></script>
+  </body>
+</html>
