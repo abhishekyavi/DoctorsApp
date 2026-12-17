@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/demo_data.dart';
 import '../data/demo_generator.dart';
-import '../models/appointment.dart';
 import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -72,6 +71,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         ],
                       ),
                     ),
+                    if (!store.isDemo) ...[
+                      GlassIconButton(
+                        icon: Icons.refresh_rounded,
+                        tooltip: 'Refresh schedule',
+                        onPressed: store.refresh,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _ViewToggle(
                       view: _view,
                       onChanged: (v) => setState(() => _view = v),
@@ -303,7 +310,7 @@ class _DayView extends StatelessWidget {
     final slots = slotsForDay(day);
     final booked = store
         .appointmentsOn(day)
-        .where((a) => a.status != AppointmentStatus.cancelled)
+        .where((a) => a.status.blocksSlot)
         .toList();
     final free = slots.where((s) => store.isSlotFree(day, s)).length;
     final expected = booked.fold(0, (sum, a) => sum + a.service.price);
@@ -567,7 +574,7 @@ class _WeekDayCard extends StatelessWidget {
     final palette = context.palette;
     final list = store
         .appointmentsOn(day)
-        .where((a) => a.status != AppointmentStatus.cancelled)
+        .where((a) => a.status.blocksSlot)
         .toList();
     final isToday = isSameDay(day, store.today);
     final closed = !store.isOpen(day);

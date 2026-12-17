@@ -136,6 +136,14 @@ class _Header extends StatelessWidget {
                   ],
                 ),
               ),
+              if (!store.isDemo) ...[
+                GlassIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: 'Refresh appointments',
+                  onPressed: store.refresh,
+                ),
+                const SizedBox(width: 8),
+              ],
               GlassIconButton(
                 icon: Icons.notifications_none_rounded,
                 tooltip: 'Notifications',

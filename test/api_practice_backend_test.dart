@@ -393,5 +393,119 @@ void main() {
       expect(find.text('Aarav Mehta'), findsWidgets);
       expect(find.byTooltip('Add appointment'), findsNothing);
     });
+
+    test('marking no-show decrements bookedCountOn and todaysCount', () async {
+      final day = DateTime(2026, 12, 18);
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [
+          parseStaffAppointment({
+            ..._sampleAppointmentJson(),
+            'id': 'a1',
+            'bookingCode': 'FM-1001',
+            'startsAt': '2026-12-18T09:00:00+05:30',
+            'endsAt': '2026-12-18T09:30:00+05:30',
+          }),
+          parseStaffAppointment({
+            ..._sampleAppointmentJson(),
+            'id': 'a2',
+            'bookingCode': 'FM-1002',
+            'startsAt': '2026-12-18T09:30:00+05:30',
+            'endsAt': '2026-12-18T10:00:00+05:30',
+          }),
+          parseStaffAppointment({
+            ..._sampleAppointmentJson(),
+            'id': 'a3',
+            'bookingCode': 'FM-1003',
+            'startsAt': '2026-12-18T10:00:00+05:30',
+            'endsAt': '2026-12-18T10:30:00+05:30',
+          }),
+        ],
+      );
+      final store = PracticeStore(
+        clock: () => DateTime(2026, 12, 18, 8, 30),
+        backend: fake,
+      );
+      await store.verifyOtp('+919900000004', '123456');
+
+      expect(store.bookedCountOn(day), 3);
+      expect(store.todaysCount, 3);
+
+      await store.markNoShowAsync('FM-1001');
+      expect(store.bookedCountOn(day), 2);
+      expect(store.todaysCount, 2);
+    });
+
+    testWidgets(
+      'API mode picks up newly booked appointments on resume and refresh button',
+      (tester) async {
+        final fake = _FakePracticeBackend(
+          profile: _drSunilProfile,
+          initialAppointments: [parseStaffAppointment(_sampleAppointmentJson())],
+        );
+        await tester.pumpWidget(
+          PracticeApp(
+            clock: () => DateTime(2026, 12, 16, 10, 0),
+            backend: fake,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).first, '+919900000004');
+        await tester.tap(find.text('Send OTP'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, '123456');
+        await tester.tap(find.text('Verify & Sign in'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Priya Nair'), findsNothing);
+
+        // Simulate a patient booking a new appointment from clinicbook.
+        fake.appointments.add(
+          parseStaffAppointment({
+            ..._sampleAppointmentJson(),
+            'id': 'appt-new-1',
+            'bookingCode': 'FM-1099',
+            'startsAt': '2026-12-16T11:30:00+05:30',
+            'endsAt': '2026-12-16T12:00:00+05:30',
+            'patient': {
+              'id': 'pat-2',
+              'name': 'Priya Nair',
+              'phone': '+919876543211',
+              'gender': 'female',
+              'dateOfBirth': '1993-02-14',
+              'alerts': [],
+            },
+          }),
+        );
+
+        // Switching back to the app/tab triggers foreground refresh.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        expect(find.text('Priya Nair'), findsWidgets);
+
+        // Manual refresh button also picks up subsequent bookings.
+        fake.appointments.add(
+          parseStaffAppointment({
+            ..._sampleAppointmentJson(),
+            'id': 'appt-new-2',
+            'bookingCode': 'FM-1100',
+            'startsAt': '2026-12-16T12:00:00+05:30',
+            'endsAt': '2026-12-16T12:30:00+05:30',
+            'patient': {
+              'id': 'pat-3',
+              'name': 'Rohan Kulkarni',
+              'phone': '+919876543212',
+              'gender': 'male',
+              'dateOfBirth': '1988-09-01',
+              'alerts': [],
+            },
+          }),
+        );
+        await tester.tap(find.byTooltip('Refresh appointments'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rohan Kulkarni'), findsWidgets);
+      },
+    );
   });
 }
