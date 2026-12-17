@@ -50,6 +50,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
       color: AppColors.primary,
       onRefresh: store.refresh,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
         children: [
         GradientHeader(
