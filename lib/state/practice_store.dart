@@ -73,6 +73,7 @@ class PracticeStore extends ChangeNotifier {
 
   StaffProfile? _profile;
   bool _isLoading = false;
+  bool _isSilentRefreshing = false;
   String? _error;
   bool _sessionExpired = false;
   DateTime? _loadedFrom;
@@ -204,7 +205,7 @@ class PracticeStore extends ChangeNotifier {
       return;
     }
     if (!isSignedIn) return;
-    if (silent && _isLoading) return;
+    if (silent && (_isLoading || _isSilentRefreshing)) return;
     final from = _loadedFrom ?? addDays(today, -7);
     final to = _loadedTo ?? addDays(today, 14);
     await loadRange(from, to, silent: silent);
@@ -230,7 +231,9 @@ class PracticeStore extends ChangeNotifier {
     bool silent = false,
   }) async {
     final version = ++_loadVersion;
-    if (!silent) {
+    if (silent) {
+      _isSilentRefreshing = true;
+    } else {
       _isLoading = true;
       _error = null;
       notifyListeners();
@@ -265,7 +268,9 @@ class PracticeStore extends ChangeNotifier {
         _handleApiError(e);
       }
     } finally {
-      if (!silent) {
+      if (silent) {
+        _isSilentRefreshing = false;
+      } else {
         _isLoading = false;
       }
       notifyListeners();
