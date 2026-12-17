@@ -73,10 +73,12 @@ class PracticeStore extends ChangeNotifier {
 
   StaffProfile? _profile;
   bool _isLoading = false;
+  bool _isSilentRefreshing = false;
   String? _error;
   bool _sessionExpired = false;
   DateTime? _loadedFrom;
   DateTime? _loadedTo;
+  int _loadVersion = 0;
 
   ThemeMode _themeMode = ThemeMode.system;
 
@@ -84,6 +86,8 @@ class PracticeStore extends ChangeNotifier {
   final Set<String> loadedTabs = {};
 
   bool get isDemo => backend.isDemo;
+
+  bool get isSignedIn => isDemo || _profile != null;
   bool get supportsBilling => backend.supportsBilling;
   bool get supportsBooking => backend.supportsBooking;
   bool get isLoading => _isLoading;
@@ -193,14 +197,18 @@ class PracticeStore extends ChangeNotifier {
     await loadRange(from, to);
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool silent = false}) async {
     if (isDemo) {
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!silent) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
       return;
     }
+    if (!isSignedIn) return;
+    if (silent && (_isLoading || _isSilentRefreshing)) return;
     final from = _loadedFrom ?? addDays(today, -7);
     final to = _loadedTo ?? addDays(today, 14);
-    await loadRange(from, to);
+    await loadRange(from, to, silent: silent);
   }
 
   Future<void> ensureRangeLoaded(DateTime from, DateTime to) async {
@@ -216,12 +224,23 @@ class PracticeStore extends ChangeNotifier {
     await loadRange(f, t, merge: true);
   }
 
-  Future<void> loadRange(DateTime from, DateTime to, {bool merge = false}) async {
-    _isLoading = true;
-    _error = null;
-    notifyListeners();
+  Future<void> loadRange(
+    DateTime from,
+    DateTime to, {
+    bool merge = false,
+    bool silent = false,
+  }) async {
+    final version = ++_loadVersion;
+    if (silent) {
+      _isSilentRefreshing = true;
+    } else {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+    }
     try {
       final fetched = await backend.fetchAppointments(from: from, to: to);
+      if (silent && version != _loadVersion) return;
       if (merge) {
         final byId = <String, Appointment>{
           for (final a in _appointments) a.remoteId ?? a.id: a,
@@ -243,10 +262,17 @@ class PracticeStore extends ChangeNotifier {
         _loadedFrom = dateOnly(from);
         _loadedTo = dateOnly(to);
       }
+      _error = null;
     } on PracticeApiException catch (e) {
-      _handleApiError(e);
+      if (!silent || e.isUnauthorized) {
+        _handleApiError(e);
+      }
     } finally {
-      _isLoading = false;
+      if (silent) {
+        _isSilentRefreshing = false;
+      } else {
+        _isLoading = false;
+      }
       notifyListeners();
     }
   }
@@ -311,16 +337,14 @@ class PracticeStore extends ChangeNotifier {
       _appointments.where((a) => isSameDay(a.dateTime, day)).toList()
         ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
 
-  /// Appointments on [day] that weren't cancelled.
-  int bookedCountOn(DateTime day) => appointmentsOn(day)
-      .where((a) => a.status != AppointmentStatus.cancelled)
-      .length;
+  /// Active appointments on [day] (excluding cancelled and no-show).
+  int bookedCountOn(DateTime day) =>
+      appointmentsOn(day).where((a) => a.status.blocksSlot).length;
 
   List<Appointment> get todaysAppointments => appointmentsOn(today);
 
-  List<Appointment> get _todaysExpected => todaysAppointments
-      .where((a) => a.status != AppointmentStatus.cancelled)
-      .toList();
+  List<Appointment> get _todaysExpected =>
+      todaysAppointments.where((a) => a.status.blocksSlot).toList();
 
   int get todaysCount => _todaysExpected.length;
 

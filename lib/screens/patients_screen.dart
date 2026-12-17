@@ -79,6 +79,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
                       ],
                     ),
                   ),
+                  if (!store.isDemo) ...[
+                    GlassIconButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'Refresh patients',
+                      onPressed: store.refresh,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   PopupMenuButton<PatientSort>(
                     tooltip: 'Sort',
                     initialValue: _sort,

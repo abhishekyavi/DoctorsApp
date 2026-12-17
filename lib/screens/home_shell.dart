@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/practice_store.dart';
@@ -20,8 +22,11 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => HomeShellState();
 }
 
-class HomeShellState extends State<HomeShell> {
+class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  static const _pollInterval = Duration(seconds: 15);
+
   int _index = 0;
+  Timer? _pollTimer;
 
   static const _items = [
     NavItem('Today', Icons.dashboard_outlined, Icons.dashboard_rounded),
@@ -33,7 +38,53 @@ class HomeShellState extends State<HomeShell> {
     NavItem('More', Icons.grid_view_outlined, Icons.grid_view_rounded),
   ];
 
-  void select(int index) => setState(() => _index = index);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = PracticeScope.of(context);
+    if (!store.isDemo && _pollTimer == null) {
+      _pollTimer = Timer.periodic(_pollInterval, (_) {
+        if (!mounted) return;
+        final current = PracticeScope.of(context);
+        if (!current.isDemo && current.isSignedIn) {
+          unawaited(current.refresh(silent: true));
+        }
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final store = PracticeScope.of(context);
+      if (!store.isDemo && store.isSignedIn) {
+        unawaited(store.refresh(silent: true));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void select(int index) {
+    setState(() => _index = index);
+    if (index <= 2) {
+      final store = PracticeScope.of(context);
+      if (!store.isDemo && store.isSignedIn) {
+        unawaited(store.refresh(silent: true));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
