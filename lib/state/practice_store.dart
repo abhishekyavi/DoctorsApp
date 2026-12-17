@@ -77,6 +77,7 @@ class PracticeStore extends ChangeNotifier {
   bool _sessionExpired = false;
   DateTime? _loadedFrom;
   DateTime? _loadedTo;
+  int _loadVersion = 0;
 
   ThemeMode _themeMode = ThemeMode.system;
 
@@ -228,6 +229,7 @@ class PracticeStore extends ChangeNotifier {
     bool merge = false,
     bool silent = false,
   }) async {
+    final version = ++_loadVersion;
     if (!silent) {
       _isLoading = true;
       _error = null;
@@ -235,6 +237,7 @@ class PracticeStore extends ChangeNotifier {
     }
     try {
       final fetched = await backend.fetchAppointments(from: from, to: to);
+      if (silent && version != _loadVersion) return;
       if (merge) {
         final byId = <String, Appointment>{
           for (final a in _appointments) a.remoteId ?? a.id: a,
