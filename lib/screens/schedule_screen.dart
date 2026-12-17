@@ -26,98 +26,103 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   _View _view = _View.day;
   DateTime? _selected;
 
+  void _selectDay(PracticeStore store, DateTime day, {bool openDay = false}) {
+    final week = store.weekOf(day);
+    store.ensureRangeLoaded(week.first, week.last);
+    setState(() {
+      _selected = day;
+      if (openDay) _view = _View.day;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = PracticeScope.of(context);
     final selected = _selected ?? store.today;
     final week = store.weekOf(selected);
-    return ListView(
-      padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
-      children: [
-        GradientHeader(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Schedule',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          monthYear(selected),
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _ViewToggle(
-                    view: _view,
-                    onChanged: (v) => setState(() => _view = v),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  _WeekArrow(
-                    icon: Icons.chevron_left_rounded,
-                    tooltip: 'Previous week',
-                    onTap: () =>
-                        setState(() => _selected = addDays(selected, -7)),
-                  ),
-                  for (final day in week)
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: store.refresh,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
+        children: [
+          GradientHeader(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
                     Expanded(
-                      child: _DayTile(
-                        day: day,
-                        selected: isSameDay(day, selected),
-                        isToday: isSameDay(day, store.today),
-                        count: store.bookedCountOn(day),
-                        closed: !store.isOpen(day),
-                        onTap: () => setState(() {
-                          _selected = day;
-                          _view = _View.day;
-                        }),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Schedule',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            monthYear(selected),
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                        ],
                       ),
                     ),
-                  _WeekArrow(
-                    icon: Icons.chevron_right_rounded,
-                    tooltip: 'Next week',
-                    onTap: () =>
-                        setState(() => _selected = addDays(selected, 7)),
-                  ),
-                ],
-              ),
-            ],
+                    _ViewToggle(
+                      view: _view,
+                      onChanged: (v) => setState(() => _view = v),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    _WeekArrow(
+                      icon: Icons.chevron_left_rounded,
+                      tooltip: 'Previous week',
+                      onTap: () => _selectDay(store, addDays(selected, -7)),
+                    ),
+                    for (final day in week)
+                      Expanded(
+                        child: _DayTile(
+                          day: day,
+                          selected: isSameDay(day, selected),
+                          isToday: isSameDay(day, store.today),
+                          count: store.bookedCountOn(day),
+                          closed: !store.isOpen(day),
+                          onTap: () => _selectDay(store, day, openDay: true),
+                        ),
+                      ),
+                    _WeekArrow(
+                      icon: Icons.chevron_right_rounded,
+                      tooltip: 'Next week',
+                      onTap: () => _selectDay(store, addDays(selected, 7)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        SkeletonGate(
-          tab: 'schedule',
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: _view == _View.day
-                ? _DayView(key: ValueKey(selected), day: selected, store: store)
-                : _WeekView(
-                    key: ValueKey('w$selected'),
-                    week: week,
-                    store: store,
-                    onOpenDay: (d) => setState(() {
-                      _selected = d;
-                      _view = _View.day;
-                    }),
-                  ),
+          SkeletonGate(
+            tab: 'schedule',
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: _view == _View.day
+                  ? _DayView(key: ValueKey(selected), day: selected, store: store)
+                  : _WeekView(
+                      key: ValueKey('w$selected'),
+                      week: week,
+                      store: store,
+                      onOpenDay: (d) => _selectDay(store, d, openDay: true),
+                    ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -334,11 +339,12 @@ class _DayView extends StatelessWidget {
               color: AppColors.aqua,
               icon: Icons.event_seat_outlined,
             ),
-            TagPill(
-              label: '${formatInr(expected)} expected',
-              color: AppColors.violet,
-              icon: Icons.currency_rupee_rounded,
-            ),
+            if (store.supportsBilling)
+              TagPill(
+                label: '${formatInr(expected)} expected',
+                color: AppColors.violet,
+                icon: Icons.currency_rupee_rounded,
+              ),
           ],
         ),
       ),
@@ -392,8 +398,9 @@ class _SlotRow extends StatelessWidget {
 
     Widget body;
     if (a == null) {
+      final canBook = !past && store.supportsBooking;
       body = GestureDetector(
-        onTap: past
+        onTap: !canBook
             ? null
             : () => showAddAppointmentSheet(context, day: day, slot: slot),
         child: Container(
@@ -410,7 +417,7 @@ class _SlotRow extends StatelessWidget {
                 style: context.text.bodySmall,
               ),
               const Spacer(),
-              if (!past)
+              if (canBook)
                 const Icon(
                   Icons.add_circle_outline_rounded,
                   size: 18,
@@ -586,7 +593,9 @@ class _WeekDayCard extends StatelessWidget {
               Text(
                 closed
                     ? 'Closed'
-                    : '${list.length} · ${formatInrCompact(expected)}',
+                    : store.supportsBilling
+                        ? '${list.length} · ${formatInrCompact(expected)}'
+                        : '${list.length} booked',
                 style: context.text.bodySmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),

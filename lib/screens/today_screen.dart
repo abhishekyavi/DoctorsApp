@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../data/demo_data.dart';
+import '../data/practice_backend.dart';
 import '../models/appointment.dart';
 import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
@@ -40,11 +40,36 @@ class TodayScreen extends StatelessWidget {
     final store = PracticeScope.of(context);
     return RefreshIndicator(
       color: AppColors.primary,
-      onRefresh: () => Future<void>.delayed(const Duration(milliseconds: 800)),
+      onRefresh: store.refresh,
       child: ListView(
         padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
         children: [
           _Header(store: store),
+          if (store.isLoading && store.appointments.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (store.error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              child: AppCard(
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        color: AppColors.coral),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(store.error!, style: context.text.bodySmall),
+                    ),
+                    TextButton(
+                      onPressed: store.refresh,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           SkeletonGate(
             tab: 'today',
             child: Column(
@@ -82,7 +107,7 @@ class _Header extends StatelessWidget {
           Row(
             children: [
               InitialsAvatar(
-                initials: dentist.initials,
+                initials: initialsOf(store.doctorDisplayName),
                 color: AppColors.primary,
                 size: 44,
                 ring: true,
@@ -99,9 +124,9 @@ class _Header extends StatelessWidget {
                         fontSize: 13,
                       ),
                     ),
-                    const Text(
-                      'Dr. Ananya',
-                      style: TextStyle(
+                    Text(
+                      store.doctorGreetingName,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -374,32 +399,34 @@ class _KpiRow extends StatelessWidget {
           second: store.returningTodayCount,
         ),
       ),
-      KpiCard(
-        icon: Icons.account_balance_wallet_rounded,
-        color: AppColors.aqua,
-        label: 'Collected today',
-        value: store.collectedToday,
-        format: formatInr,
-        caption: '${formatInrCompact(store.collectedThisWeek)} this week',
-        footer: Sparkline(
-          values: [for (final d in week) d.amount],
+      if (store.supportsBilling)
+        KpiCard(
+          icon: Icons.account_balance_wallet_rounded,
           color: AppColors.aqua,
+          label: 'Collected today',
+          value: store.collectedToday,
+          format: formatInr,
+          caption: '${formatInrCompact(store.collectedThisWeek)} this week',
+          footer: Sparkline(
+            values: [for (final d in week) d.amount],
+            color: AppColors.aqua,
+          ),
         ),
-      ),
-      KpiCard(
-        icon: Icons.pending_actions_rounded,
-        color: AppColors.coral,
-        label: 'Pending dues',
-        value: store.pendingDues,
-        format: formatInr,
-        caption: '${store.outstandingInvoices.length} invoices open',
-        footer: _SplitBar(
-          first: store.pendingDues,
-          second: store.collectedThisMonth,
-          firstColor: AppColors.coral,
-          secondColor: AppColors.aqua,
+      if (store.supportsBilling)
+        KpiCard(
+          icon: Icons.pending_actions_rounded,
+          color: AppColors.coral,
+          label: 'Pending dues',
+          value: store.pendingDues,
+          format: formatInr,
+          caption: '${store.outstandingInvoices.length} invoices open',
+          footer: _SplitBar(
+            first: store.pendingDues,
+            second: store.collectedThisMonth,
+            firstColor: AppColors.coral,
+            secondColor: AppColors.aqua,
+          ),
         ),
-      ),
     ];
     return SizedBox(
       height: 206,
@@ -498,15 +525,28 @@ class _Timeline extends StatelessWidget {
             isLast: i == list.length - 1,
             onTap: () => openAppointment(context, a),
             onCheckIn: a.status == AppointmentStatus.scheduled
-                ? () {
-                    store.checkIn(a.id);
-                    _toast(context, '${a.patient.firstName} checked in');
+                ? () async {
+                    try {
+                      await store.checkInAsync(a.id);
+                      if (context.mounted) {
+                        _toast(context, '${a.patient.firstName} checked in');
+                      }
+                    } on PracticeApiException catch (e) {
+                      if (context.mounted) _toast(context, e.message);
+                    }
                   }
                 : null,
             onNoShow: open
-                ? () {
-                    store.markNoShow(a.id);
-                    _toast(context, '${a.patient.firstName} marked as no-show');
+                ? () async {
+                    try {
+                      await store.markNoShowAsync(a.id);
+                      if (context.mounted) {
+                        _toast(
+                            context, '${a.patient.firstName} marked as no-show');
+                      }
+                    } on PracticeApiException catch (e) {
+                      if (context.mounted) _toast(context, e.message);
+                    }
                   }
                 : null,
           ),

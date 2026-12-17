@@ -32,6 +32,7 @@ enum AppointmentStatus {
 class Appointment {
   const Appointment({
     required this.id,
+    this.remoteId,
     required this.patient,
     required this.service,
     required this.dateTime,
@@ -42,10 +43,15 @@ class Appointment {
     this.note,
     this.sitting,
     this.totalSittings,
+    this.isFirstVisit,
+    this.doctorName,
   });
 
-  /// Booking ID, e.g. "BS-3012".
+  /// Booking ID, e.g. "BS-3012" or "FM-1001".
   final String id;
+
+  /// Backend UUID when loaded from the API; null in demo mode.
+  final String? remoteId;
   final Patient patient;
   final DentalService service;
   final DateTime dateTime;
@@ -61,6 +67,12 @@ class Appointment {
   final int? sitting;
   final int? totalSittings;
 
+  /// From the staff API (`isFirstVisit`); null in demo mode.
+  final bool? isFirstVisit;
+
+  /// Treating doctor's display name from the API.
+  final String? doctorName;
+
   DateTime get endTime =>
       dateTime.add(Duration(minutes: service.durationMinutes));
 
@@ -70,6 +82,7 @@ class Appointment {
 
   Appointment copyWith({AppointmentStatus? status}) => Appointment(
         id: id,
+        remoteId: remoteId,
         patient: patient,
         service: service,
         dateTime: dateTime,
@@ -80,5 +93,7 @@ class Appointment {
         note: note,
         sitting: sitting,
         totalSittings: totalSittings,
+        isFirstVisit: isFirstVisit,
+        doctorName: doctorName,
       );
 }

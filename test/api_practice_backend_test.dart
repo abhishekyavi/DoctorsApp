@@ -1,0 +1,397 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hello_world/data/api_practice_backend.dart';
+import 'package:hello_world/data/practice_backend.dart';
+import 'package:hello_world/main.dart';
+import 'package:hello_world/models/appointment.dart';
+import 'package:hello_world/state/practice_store.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+
+Map<String, dynamic> _sampleAppointmentJson({
+  String id = '11111111-1111-1111-1111-000000000001',
+  String bookingCode = 'FM-1001',
+  String startsAt = '2026-12-16T11:00:00+05:30',
+  String status = 'scheduled',
+  String patientId = '22222222-2222-2222-2222-000000000001',
+  String patientName = 'Aarav Mehta',
+  String? dateOfBirth = '1994-05-12',
+}) =>
+    {
+      'id': id,
+      'bookingCode': bookingCode,
+      'startsAt': startsAt,
+      'endsAt': '2026-12-16T11:30:00+05:30',
+      'status': status,
+      'visitType': 'first_visit',
+      'source': 'patient_app',
+      'concern': 'Wisdom tooth pain',
+      'service': {
+        'code': 'consult',
+        'name': 'Dental Consultation',
+        'durationMinutes': 30,
+      },
+      'doctor': {
+        'id': '33333333-3333-3333-3333-000000000004',
+        'name': 'Dr. Sunil Dutt',
+      },
+      'patient': {
+        'id': patientId,
+        'name': patientName,
+        'phone': '+919876543210',
+        'gender': 'male',
+        'dateOfBirth': dateOfBirth,
+        'alerts': ['Penicillin allergy'],
+      },
+      'isFirstVisit': true,
+    };
+
+class _FakePracticeBackend implements PracticeBackend {
+  _FakePracticeBackend({
+    required this.profile,
+    List<Appointment>? initialAppointments,
+  }) : appointments = List.of(initialAppointments ?? const []);
+
+  final StaffProfile profile;
+  List<Appointment> appointments;
+  bool failNextFetch = false;
+  bool failUnauthorized = false;
+  bool sessionCleared = false;
+  final List<(String, AppointmentStatus)> statusUpdates = [];
+
+  @override
+  bool get isDemo => false;
+
+  @override
+  bool get requiresOtp => true;
+
+  @override
+  bool get supportsBilling => false;
+
+  @override
+  bool get supportsBooking => false;
+
+  @override
+  String get clinicSlug => profile.clinicSlug;
+
+  @override
+  void clearSession() {
+    sessionCleared = true;
+  }
+
+  @override
+  Future<StaffOtpChallenge> requestOtp(String phone) async =>
+      const StaffOtpChallenge(message: 'OTP sent.', devCode: '123456');
+
+  @override
+  Future<StaffProfile> verifyOtp(String phone, String otp) async {
+    if (otp != '123456') {
+      throw const PracticeApiException('Invalid OTP', statusCode: 401);
+    }
+    return profile;
+  }
+
+  @override
+  Future<StaffProfile> fetchMe() async => profile;
+
+  @override
+  Future<List<Appointment>> fetchAppointments({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    if (failUnauthorized) {
+      failUnauthorized = false;
+      throw const PracticeApiException('Unauthorized', statusCode: 401);
+    }
+    if (failNextFetch) {
+      failNextFetch = false;
+      throw const PracticeApiException('Server unavailable', statusCode: 503);
+    }
+    return List.of(appointments);
+  }
+
+  @override
+  Future<AppointmentDetail> fetchAppointmentDetail(String remoteId) async {
+    final appt = appointments.firstWhere((a) => a.remoteId == remoteId);
+    return AppointmentDetail(
+      appointment: appt,
+      recentVisits: [
+        RecentVisit(
+          id: 'prev-1',
+          bookingCode: 'FM-0999',
+          dateTime: DateTime(2026, 11, 10, 10, 0),
+          status: AppointmentStatus.completed,
+          serviceName: 'Dental Consultation',
+          doctorName: 'Dr. Sunil Dutt',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<Appointment> updateStatus(
+    String remoteId,
+    AppointmentStatus status, {
+    String? reason,
+  }) async {
+    statusUpdates.add((remoteId, status));
+    final idx = appointments.indexWhere((a) => a.remoteId == remoteId);
+    appointments[idx] = appointments[idx].copyWith(status: status);
+    return appointments[idx];
+  }
+}
+
+const _drSunilProfile = StaffProfile(
+  staffUserId: '88888888-8888-8888-8888-000000000004',
+  fullName: 'Dr. Sunil Dutt',
+  phone: '+919900000004',
+  role: 'owner',
+  clinicSlug: 'faciomax',
+  clinicName: 'FacioMax Dental & Maxillofacial Clinic',
+  bookingPrefix: 'FM',
+  timezone: 'Asia/Kolkata',
+  doctorId: '33333333-3333-3333-3333-000000000004',
+  doctorName: 'Dr. Sunil Dutt',
+  qualifications: 'BDS, MDS (Oral & Maxillofacial Surgery)',
+  specialty: 'Oral & Maxillofacial Surgeon',
+);
+
+void main() {
+  group('API JSON mapping', () {
+    test('wallClock preserves clinic local wall time regardless of offset', () {
+      final dt = wallClock('2026-12-16T11:30:00+05:30');
+      expect(dt, DateTime(2026, 12, 16, 11, 30));
+    });
+
+    test('parseStaffProfile maps doctor and clinic fields', () {
+      final profile = parseStaffProfile({
+        'staffUserId': 'staff-1',
+        'fullName': 'Dr. Sunil Dutt',
+        'phone': '+919900000004',
+        'role': 'owner',
+        'doctor': {
+          'id': 'doc-4',
+          'displayName': 'Dr. Sunil Dutt',
+          'qualifications': 'BDS, MDS',
+          'specialty': 'Maxillofacial Surgeon',
+        },
+        'clinic': {
+          'slug': 'faciomax',
+          'name': 'FacioMax Clinic',
+          'bookingPrefix': 'FM',
+          'timezone': 'Asia/Kolkata',
+        },
+      });
+      expect(profile.displayName, 'Dr. Sunil Dutt');
+      expect(profile.clinicSlug, 'faciomax');
+      expect(profile.bookingPrefix, 'FM');
+      expect(profile.doctorId, 'doc-4');
+    });
+
+    test('parseStaffAppointment maps patient, service, status and null DOB', () {
+      final appt = parseStaffAppointment(
+        _sampleAppointmentJson(status: 'in_chair', dateOfBirth: null),
+      );
+      expect(appt.id, 'FM-1001');
+      expect(appt.remoteId, '11111111-1111-1111-1111-000000000001');
+      expect(appt.status, AppointmentStatus.inChair);
+      expect(appt.dateTime, DateTime(2026, 12, 16, 11, 0));
+      expect(appt.patient.name, 'Aarav Mehta');
+      expect(appt.patient.dateOfBirth, isNull);
+      expect(appt.patient.ageLabel(DateTime(2026, 12, 16)), isEmpty);
+      expect(appt.patient.alerts, ['Penicillin allergy']);
+      expect(appt.isFirstVisit, isTrue);
+      expect(appt.doctorName, 'Dr. Sunil Dutt');
+    });
+
+    test('parseAppointmentDetail maps recentVisits', () {
+      final detail = parseAppointmentDetail({
+        ..._sampleAppointmentJson(),
+        'recentVisits': [
+          {
+            'id': 'v1',
+            'bookingCode': 'FM-0900',
+            'startsAt': '2026-11-01T10:00:00+05:30',
+            'status': 'completed',
+            'serviceName': 'Dental Consultation',
+            'doctorName': 'Dr. Sunil Dutt',
+          },
+        ],
+      });
+      expect(detail.appointment.id, 'FM-1001');
+      expect(detail.recentVisits, hasLength(1));
+      expect(detail.recentVisits.first.bookingCode, 'FM-0900');
+      expect(detail.recentVisits.first.status, AppointmentStatus.completed);
+    });
+
+    test('ApiPracticeBackend parses RFC 7807 errors and clears token on 401',
+        () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        if (request.url.path.endsWith('/otp/request')) {
+          return http.Response(
+            jsonEncode({'message': 'OTP sent.', 'devMode': true}),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/otp/verify')) {
+          return http.Response(
+            jsonEncode({'token': 'jwt-token', 'expiresAt': '2026-12-17T00:00:00Z'}),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/staff/me')) {
+          return http.Response(
+            jsonEncode({
+              'staffUserId': 's1',
+              'fullName': 'Dr. Sunil Dutt',
+              'phone': '+919900000004',
+              'role': 'owner',
+              'clinic': {
+                'slug': 'faciomax',
+                'name': 'FacioMax',
+                'bookingPrefix': 'FM',
+                'timezone': 'Asia/Kolkata',
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'title': 'Unauthorized',
+            'status': 401,
+            'detail': 'Session expired.',
+          }),
+          401,
+        );
+      });
+
+      final backend = ApiPracticeBackend(
+        baseUrl: 'http://localhost:8080',
+        clinicSlug: 'faciomax',
+        client: client,
+      );
+      final challenge = await backend.requestOtp('+919900000004');
+      expect(challenge.devCode, '123456');
+
+      final profile = await backend.verifyOtp('+919900000004', '123456');
+      expect(profile.clinicSlug, 'faciomax');
+
+      await expectLater(
+        () => backend.fetchAppointments(
+          from: DateTime(2026, 12, 16),
+          to: DateTime(2026, 12, 16),
+        ),
+        throwsA(
+          isA<PracticeApiException>()
+              .having((e) => e.statusCode, 'statusCode', 401)
+              .having((e) => e.message, 'message', 'Session expired.'),
+        ),
+      );
+      expect(calls, 4);
+    });
+  });
+
+  group('PracticeStore with fake backend', () {
+    test('OTP login loads profile, appointments, patients and status updates',
+        () async {
+      final appt = parseStaffAppointment(_sampleAppointmentJson());
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [appt],
+      );
+      final store = PracticeStore(
+        clock: () => DateTime(2026, 12, 16, 10, 0),
+        backend: fake,
+      );
+
+      expect(store.isDemo, isFalse);
+      expect(store.supportsBilling, isFalse);
+      expect(store.supportsBooking, isFalse);
+      expect(store.appointments, isEmpty);
+
+      await store.verifyOtp('+919900000004', '123456');
+      expect(store.doctorDisplayName, 'Dr. Sunil Dutt');
+      expect(store.clinicDisplayName, 'FacioMax Dental & Maxillofacial Clinic');
+      expect(store.appointments, hasLength(1));
+      expect(store.patients.map((p) => p.name), ['Aarav Mehta']);
+
+      await store.checkInAsync('FM-1001');
+      expect(store.appointmentById('FM-1001').status, AppointmentStatus.checkedIn);
+
+      await store.startVisitAsync('FM-1001');
+      expect(store.appointmentById('FM-1001').status, AppointmentStatus.inChair);
+
+      await store.completeAsync('FM-1001');
+      expect(store.appointmentById('FM-1001').status, AppointmentStatus.completed);
+      expect(fake.statusUpdates.map((u) => u.$2), [
+        AppointmentStatus.checkedIn,
+        AppointmentStatus.inChair,
+        AppointmentStatus.completed,
+      ]);
+
+      final detail = await store.loadAppointmentDetail('FM-1001');
+      expect(detail?.recentVisits, hasLength(1));
+    });
+
+    test('sets error on failure, recovers on refresh, and flags 401 expiry',
+        () async {
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [parseStaffAppointment(_sampleAppointmentJson())],
+      );
+      final store = PracticeStore(
+        clock: () => DateTime(2026, 12, 16, 10, 0),
+        backend: fake,
+      );
+      await store.verifyOtp('+919900000004', '123456');
+
+      fake.failNextFetch = true;
+      await store.refresh();
+      expect(store.error, 'Server unavailable');
+      expect(store.sessionExpired, isFalse);
+
+      await store.refresh();
+      expect(store.error, isNull);
+
+      fake.failUnauthorized = true;
+      await store.refresh();
+      expect(store.sessionExpired, isTrue);
+      expect(fake.sessionCleared, isTrue);
+    });
+
+    testWidgets('API mode sign-in shows dev OTP hint and hides billing', (
+      tester,
+    ) async {
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [parseStaffAppointment(_sampleAppointmentJson())],
+      );
+      await tester.pumpWidget(
+        PracticeApp(
+          clock: () => DateTime(2026, 12, 16, 10, 0),
+          backend: fake,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Staff sign-in'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '+919900000004');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Local backend: use 123456'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '123456');
+      await tester.tap(find.text('Verify & Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dr. Sunil Dutt'), findsOneWidget);
+      expect(find.text('Aarav Mehta'), findsWidgets);
+      expect(find.byTooltip('Add appointment'), findsNothing);
+    });
+  });
+}

@@ -38,10 +38,20 @@ class _PatientsScreenState extends State<PatientsScreen> {
       filter: _filter,
       sort: _sort,
     );
+    final filters = store.supportsBilling
+        ? PatientFilter.values
+        : PatientFilter.values
+            .where((f) =>
+                f != PatientFilter.inTreatment &&
+                f != PatientFilter.paymentDue)
+            .toList();
     final newCount = store.patients.where((p) => store.isNewPatient(p)).length;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
-      children: [
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: store.refresh,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
+        children: [
         GradientHeader(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Column(
@@ -123,10 +133,10 @@ class _PatientsScreenState extends State<PatientsScreen> {
           child: ListView.separated(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
             scrollDirection: Axis.horizontal,
-            itemCount: PatientFilter.values.length,
+            itemCount: filters.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (context, i) {
-              final f = PatientFilter.values[i];
+              final f = filters[i];
               final selected = f == _filter;
               return Semantics(
                 key: ValueKey('filter-${f.name}'),
@@ -190,6 +200,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
           ),
         ),
       ],
+      ),
     );
   }
 }
@@ -229,7 +240,9 @@ class PatientCard extends StatelessWidget {
                       style: context.text.titleSmall?.copyWith(fontSize: 15),
                     ),
                     Text(
-                      '${patient.ageOn(store.today)} yrs · ${patient.gender}',
+                      patient.ageLabel(store.today).isEmpty
+                          ? patient.gender
+                          : '${patient.ageLabel(store.today)} · ${patient.gender}',
                       style: context.text.bodySmall,
                     ),
                     const SizedBox(height: 6),

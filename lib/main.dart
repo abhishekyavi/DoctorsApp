@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'data/demo_data.dart';
+import 'data/practice_backend.dart';
 import 'screens/splash_screen.dart';
 import 'state/practice_store.dart';
 import 'theme/app_theme.dart';
@@ -16,7 +16,12 @@ void main() {
 
 /// The dentist's practice app. Owns the in-memory store.
 class PracticeApp extends StatefulWidget {
-  const PracticeApp({super.key, this.clock, this.themeMode});
+  const PracticeApp({
+    super.key,
+    this.clock,
+    this.themeMode,
+    this.backend,
+  });
 
   /// Overrides "now"; used by tests.
   final DateTime Function()? clock;
@@ -24,13 +29,18 @@ class PracticeApp extends StatefulWidget {
   /// Overrides the starting theme; used by tests and screenshots.
   final ThemeMode? themeMode;
 
+  /// Overrides the backend; used by tests.
+  final PracticeBackend? backend;
+
   @override
   State<PracticeApp> createState() => _PracticeAppState();
 }
 
 class _PracticeAppState extends State<PracticeApp> {
-  late final PracticeStore _store = PracticeStore(clock: widget.clock)
-    ..setThemeMode(widget.themeMode ?? ThemeMode.system);
+  late final PracticeStore _store = PracticeStore(
+    clock: widget.clock,
+    backend: widget.backend,
+  )..setThemeMode(widget.themeMode ?? ThemeMode.system);
 
   @override
   void dispose() {
@@ -45,7 +55,7 @@ class _PracticeAppState extends State<PracticeApp> {
       child: ListenableBuilder(
         listenable: _store,
         builder: (context, _) => MaterialApp(
-          title: appName,
+          title: _store.appDisplayName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),

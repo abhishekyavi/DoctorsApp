@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hello_world/data/demo_data.dart';
+import 'package:hello_world/data/demo_practice_backend.dart';
 import 'package:hello_world/main.dart';
 import 'package:hello_world/models/appointment.dart';
 import 'package:hello_world/models/payment.dart';
@@ -13,7 +14,10 @@ final fixedNow = DateTime(2026, 12, 16, 10, 40);
 DateTime clock() => fixedNow;
 
 /// A second store on the same clock gives the expected numbers.
-PracticeStore expectedStore() => PracticeStore(clock: clock);
+PracticeStore expectedStore() => PracticeStore(
+      clock: clock,
+      backend: DemoPracticeBackend(clock: clock),
+    );
 
 void setSize(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
@@ -27,7 +31,13 @@ Future<void> launch(
   ThemeMode theme = ThemeMode.light,
 }) async {
   setSize(tester, size);
-  await tester.pumpWidget(PracticeApp(clock: clock, themeMode: theme));
+  await tester.pumpWidget(
+    PracticeApp(
+      clock: clock,
+      themeMode: theme,
+      backend: DemoPracticeBackend(clock: clock),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 

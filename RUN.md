@@ -1,18 +1,48 @@
-# Run the BrightSmile Practice demo app
+# Run the Doctor Practice app
 
-## Start the app
+## Against the local backend (default)
 
-From the project directory, run:
+Start `brightsmile-backend` on `http://localhost:8080` with the `local` profile (dev OTP `123456`).
+
+### Web / desktop / physical Android device (with `adb reverse`)
+
+For a USB-connected Android device, forward port 8080 first:
 
 ```bash
-flutter run -d web-server --web-hostname 0.0.0.0 --web-port 34381
+adb reverse tcp:8080 tcp:8080
 ```
 
-## Open in the browser
+Then run:
 
-After Flutter reports that the app is ready, open:
+```bash
+flutter run --dart-define=CLINIC_SLUG=faciomax
+```
 
-http://localhost:34381
+Default `API_BASE_URL` is `http://localhost:8080` and default `CLINIC_SLUG` is `faciomax`.
+
+### Android emulator
+
+On the Android emulator, `localhost` points to the emulator itself, so pass `10.0.2.2`:
+
+```bash
+flutter run \
+  --dart-define=API_BASE_URL=http://10.0.2.2:8080 \
+  --dart-define=CLINIC_SLUG=faciomax
+```
+
+### Web server
+
+```bash
+flutter run -d web-server --web-hostname 0.0.0.0 --web-port 34381 \
+  --dart-define=API_BASE_URL=http://localhost:8080 \
+  --dart-define=CLINIC_SLUG=faciomax
+```
+
+## Demo mode (offline, no backend)
+
+```bash
+flutter run --dart-define=USE_DEMO_DATA=true
+```
 
 ## Flutter terminal commands
 

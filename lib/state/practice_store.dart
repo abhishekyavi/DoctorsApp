@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/api_config.dart';
+import '../data/api_practice_backend.dart';
 import '../data/demo_data.dart';
 import '../data/demo_generator.dart';
+import '../data/demo_practice_backend.dart';
+import '../data/practice_backend.dart';
 import '../models/appointment.dart';
 import '../models/dental_service.dart';
 import '../models/patient.dart';
@@ -34,37 +38,133 @@ enum PatientSort {
 
 typedef ServiceHistory = ({DentalService service, int count, DateTime last});
 
-/// In-memory practice state: patients, appointments, invoices and payments.
+/// Practice state: patients, appointments, invoices and payments.
+///
+/// Backed by [DemoPracticeBackend] in demo mode (`USE_DEMO_DATA=true`) or
+/// [ApiPracticeBackend] against the staff API.
 class PracticeStore extends ChangeNotifier {
-  PracticeStore({DateTime Function()? clock}) : clock = clock ?? DateTime.now {
-    _load();
+  PracticeStore({DateTime Function()? clock, PracticeBackend? backend})
+      : clock = clock ?? DateTime.now,
+        backend = backend ??
+            (ApiConfig.useDemoData
+                ? DemoPracticeBackend(clock: clock)
+                : ApiPracticeBackend(
+                    baseUrl: ApiConfig.baseUrl,
+                    clinicSlug: ApiConfig.clinicSlug,
+                  )) {
+    if (this.backend.isDemo) {
+      _loadDemo();
+    } else {
+      _appointments = [];
+      _invoices = [];
+      _payments = [];
+      plans = [];
+    }
   }
 
   /// Injectable so tests can fix "now".
   final DateTime Function() clock;
+  final PracticeBackend backend;
 
-  final List<Patient> patients = demoPatients;
   late List<Appointment> _appointments;
   late List<Invoice> _invoices;
   late List<Payment> _payments;
   late List<TreatmentPlan> plans;
+
+  StaffProfile? _profile;
+  bool _isLoading = false;
+  String? _error;
+  bool _sessionExpired = false;
+  DateTime? _loadedFrom;
+  DateTime? _loadedTo;
 
   ThemeMode _themeMode = ThemeMode.system;
 
   /// Tabs that already showed their loading skeleton this session.
   final Set<String> loadedTabs = {};
 
-  void _load() {
-    final data = generateDemoData(clock());
+  bool get isDemo => backend.isDemo;
+  bool get supportsBilling => backend.supportsBilling;
+  bool get supportsBooking => backend.supportsBooking;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  bool get sessionExpired => _sessionExpired;
+  StaffProfile? get profile => _profile;
+
+  String get doctorDisplayName =>
+      _profile?.displayName ?? (isDemo ? dentist.name : 'Doctor');
+
+  String get doctorGreetingName =>
+      isDemo ? 'Dr. Ananya' : (_profile?.displayName ?? 'Doctor');
+
+  String get doctorCredentials => isDemo
+      ? dentist.credentials
+      : (_profile?.qualifications ??
+          _profile?.specialty ??
+          _profile?.role ??
+          '');
+
+  String get clinicDisplayName =>
+      _profile?.clinicName ?? (isDemo ? clinicName : backend.clinicSlug);
+
+  String get appDisplayName =>
+      isDemo ? appName : (_profile?.clinicName ?? 'Practice');
+
+  String get bookingPrefix => _profile?.bookingPrefix ?? (isDemo ? 'BS' : '');
+
+  List<Patient> get patients {
+    if (isDemo) return demoPatients;
+    final byId = <int, Patient>{};
+    for (final a in _appointments) {
+      byId.putIfAbsent(a.patient.id, () => a.patient);
+    }
+    return byId.values.toList();
+  }
+
+  void _loadDemo() {
+    final data = backend is DemoPracticeBackend
+        ? (backend as DemoPracticeBackend).generate()
+        : generateDemoData(clock());
     _appointments = data.appointments;
     _invoices = data.invoices;
     _payments = data.payments;
     plans = data.plans;
+    _profile = backend is DemoPracticeBackend
+        ? (backend as DemoPracticeBackend).demoProfile
+        : null;
   }
 
   void reset() {
-    _load();
+    if (isDemo) {
+      _loadDemo();
+      loadedTabs.clear();
+      notifyListeners();
+    } else {
+      refresh();
+    }
+  }
+
+  void consumeSessionExpired() {
+    _sessionExpired = false;
+  }
+
+  void signOut() {
+    backend.clearSession();
+    _profile = null;
+    _error = null;
+    _isLoading = false;
+    _sessionExpired = false;
+    _loadedFrom = null;
+    _loadedTo = null;
     loadedTabs.clear();
+    if (isDemo) {
+      _loadDemo();
+    } else {
+      _appointments = [];
+      _invoices = [];
+      _payments = [];
+      plans = [];
+    }
     notifyListeners();
   }
 
@@ -73,6 +173,121 @@ class PracticeStore extends ChangeNotifier {
   void setThemeMode(ThemeMode mode) {
     _themeMode = mode;
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ auth ---
+
+  Future<StaffOtpChallenge> requestOtp(String phone) =>
+      backend.requestOtp(phone);
+
+  Future<void> verifyOtp(String phone, String otp) async {
+    _error = null;
+    _sessionExpired = false;
+    _profile = await backend.verifyOtp(phone, otp);
+    notifyListeners();
+    await loadInitial();
+  }
+
+  Future<void> loadInitial() async {
+    if (isDemo) return;
+    final from = addDays(today, -7);
+    final to = addDays(today, 14);
+    await loadRange(from, to);
+  }
+
+  Future<void> refresh() async {
+    if (isDemo) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      return;
+    }
+    final from = _loadedFrom ?? addDays(today, -7);
+    final to = _loadedTo ?? addDays(today, 14);
+    await loadRange(from, to);
+  }
+
+  Future<void> ensureRangeLoaded(DateTime from, DateTime to) async {
+    if (isDemo) return;
+    final f = dateOnly(from);
+    final t = dateOnly(to);
+    if (_loadedFrom != null &&
+        _loadedTo != null &&
+        !f.isBefore(_loadedFrom!) &&
+        !t.isAfter(_loadedTo!)) {
+      return;
+    }
+    await loadRange(f, t, merge: true);
+  }
+
+  Future<void> loadRange(DateTime from, DateTime to, {bool merge = false}) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final fetched = await backend.fetchAppointments(from: from, to: to);
+      if (merge) {
+        final byId = <String, Appointment>{
+          for (final a in _appointments) a.remoteId ?? a.id: a,
+        };
+        for (final a in fetched) {
+          byId[a.remoteId ?? a.id] = a;
+        }
+        _appointments = byId.values.toList()
+          ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+        _loadedFrom = _loadedFrom == null || from.isBefore(_loadedFrom!)
+            ? dateOnly(from)
+            : _loadedFrom;
+        _loadedTo = _loadedTo == null || to.isAfter(_loadedTo!)
+            ? dateOnly(to)
+            : _loadedTo;
+      } else {
+        _appointments = [...fetched]
+          ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+        _loadedFrom = dateOnly(from);
+        _loadedTo = dateOnly(to);
+      }
+    } on PracticeApiException catch (e) {
+      _handleApiError(e);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AppointmentDetail?> loadAppointmentDetail(String id) async {
+    final a = appointmentByIdOrNull(id);
+    if (a == null) return null;
+    if (isDemo || a.remoteId == null) {
+      return AppointmentDetail(appointment: a, recentVisits: const []);
+    }
+    try {
+      final detail = await backend.fetchAppointmentDetail(a.remoteId!);
+      _replaceAppointment(detail.appointment);
+      notifyListeners();
+      return detail;
+    } on PracticeApiException catch (e) {
+      _handleApiError(e);
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  void _handleApiError(PracticeApiException e) {
+    if (e.isUnauthorized) {
+      backend.clearSession();
+      _sessionExpired = true;
+    }
+    _error = e.message;
+  }
+
+  void _replaceAppointment(Appointment updated) {
+    final index = _appointments.indexWhere(
+      (a) =>
+          (updated.remoteId != null && a.remoteId == updated.remoteId) ||
+          a.id == updated.id,
+    );
+    if (index >= 0) {
+      _appointments[index] = updated;
+    }
   }
 
   // ---------------------------------------------------------------- time ---
@@ -87,6 +302,9 @@ class PracticeStore extends ChangeNotifier {
 
   Appointment appointmentById(String id) =>
       _appointments.firstWhere((a) => a.id == id);
+
+  Appointment? appointmentByIdOrNull(String id) =>
+      _appointments.where((a) => a.id == id).firstOrNull;
 
   // ------------------------------------------------------------ schedule ---
 
@@ -174,8 +392,10 @@ class PracticeStore extends ChangeNotifier {
             a.dateTime.isBefore(day),
       );
 
-  /// New if the patient had no completed visit before that day.
+  /// New if the patient had no completed visit before that day (or API flagged
+  /// `isFirstVisit`).
   bool isNewFor(Appointment appointment) =>
+      appointment.isFirstVisit ??
       !_completedBefore(appointment.patient, dateOnly(appointment.dateTime));
 
   /// New if the patient has no completed visit before today.
@@ -394,11 +614,49 @@ class PracticeStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _updateStatusRemote(
+    String id,
+    AppointmentStatus status, {
+    String? reason,
+  }) async {
+    final appt = appointmentById(id);
+    if (isDemo || appt.remoteId == null) {
+      _setStatus(id, status);
+      return;
+    }
+    try {
+      final updated =
+          await backend.updateStatus(appt.remoteId!, status, reason: reason);
+      _replaceAppointment(updated);
+      notifyListeners();
+      await refresh();
+    } on PracticeApiException catch (e) {
+      _handleApiError(e);
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   void checkIn(String id) => _setStatus(id, AppointmentStatus.checkedIn);
 
   void startVisit(String id) => _setStatus(id, AppointmentStatus.inChair);
 
   void markNoShow(String id) => _setStatus(id, AppointmentStatus.noShow);
+
+  Future<void> checkInAsync(String id) =>
+      _updateStatusRemote(id, AppointmentStatus.checkedIn);
+
+  Future<void> startVisitAsync(String id) =>
+      _updateStatusRemote(id, AppointmentStatus.inChair);
+
+  Future<void> markNoShowAsync(String id) =>
+      _updateStatusRemote(id, AppointmentStatus.noShow);
+
+  Future<void> completeAsync(String id) =>
+      _updateStatusRemote(id, AppointmentStatus.completed);
+
+  Future<void> cancelAsync(String id, {String? reason}) =>
+      _updateStatusRemote(id, AppointmentStatus.cancelled, reason: reason);
 
   /// Completes the visit and raises its invoice (unpaid until recorded).
   Invoice complete(String id) {
