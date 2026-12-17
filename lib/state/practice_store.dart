@@ -157,9 +157,7 @@ class PracticeStore extends ChangeNotifier {
     _loadedFrom = null;
     _loadedTo = null;
     loadedTabs.clear();
-    if (isDemo) {
-      _loadDemo();
-    } else {
+    if (!isDemo) {
       _appointments = [];
       _invoices = [];
       _payments = [];
@@ -398,8 +396,13 @@ class PracticeStore extends ChangeNotifier {
       appointment.isFirstVisit ??
       !_completedBefore(appointment.patient, dateOnly(appointment.dateTime));
 
-  /// New if the patient has no completed visit before today.
-  bool isNewPatient(Patient patient) => !_completedBefore(patient, today);
+  /// New if the patient has no completed visit before today and no API-flagged
+  /// returning appointment.
+  bool isNewPatient(Patient patient) =>
+      !_appointments.any(
+        (a) => a.patient.id == patient.id && a.isFirstVisit == false,
+      ) &&
+      !_completedBefore(patient, today);
 
   /// Every appointment of [patient], most recent first.
   List<Appointment> visitsOf(Patient patient) => _appointments
