@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/practice_backend.dart';
 import '../models/appointment.dart';
 import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
@@ -13,17 +14,56 @@ import '../widgets/section_header.dart';
 import 'patient_profile_screen.dart';
 import 'record_payment_sheet.dart';
 
-class AppointmentDetailScreen extends StatelessWidget {
+class AppointmentDetailScreen extends StatefulWidget {
   const AppointmentDetailScreen({super.key, required this.appointmentId});
 
   final String appointmentId;
 
   @override
+  State<AppointmentDetailScreen> createState() =>
+      _AppointmentDetailScreenState();
+}
+
+class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
+  List<RecentVisit>? _recentVisits;
+  bool _loadingDetail = false;
+  String? _detailError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadDetail());
+  }
+
+  Future<void> _loadDetail() async {
+    final store = PracticeScope.read(context);
+    if (store.isDemo) return;
+    setState(() {
+      _loadingDetail = true;
+      _detailError = null;
+    });
+    try {
+      final detail = await store.loadAppointmentDetail(widget.appointmentId);
+      if (!mounted) return;
+      setState(() {
+        _recentVisits = detail?.recentVisits ?? const [];
+        _loadingDetail = false;
+      });
+    } on PracticeApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _detailError = e.message;
+        _loadingDetail = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final store = PracticeScope.of(context);
-    final a = store.appointmentById(appointmentId);
-    final invoice = store.invoiceFor(a.id);
-    final previous = store
+    final a = store.appointmentById(widget.appointmentId);
+    final invoice = store.supportsBilling ? store.invoiceFor(a.id) : null;
+    final demoPrevious = store
         .visitsOf(a.patient)
         .where(
           (v) =>
@@ -33,6 +73,7 @@ class AppointmentDetailScreen extends StatelessWidget {
         )
         .take(3)
         .toList();
+    final apiVisits = _recentVisits;
 
     return Scaffold(
       body: ListView(
@@ -40,6 +81,27 @@ class AppointmentDetailScreen extends StatelessWidget {
         children: [
           _Header(appointment: a, isNew: store.isNewFor(a), store: store),
           FadeSlideIn(child: _StatusStepper(status: a.status)),
+          if (_detailError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: AppCard(
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        color: AppColors.coral),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child:
+                          Text(_detailError!, style: context.text.bodySmall),
+                    ),
+                    TextButton(
+                      onPressed: _loadDetail,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           FadeSlideIn(
             index: 1,
             child: Padding(
@@ -72,11 +134,17 @@ class AppointmentDetailScreen extends StatelessWidget {
                       ),
                     ),
                     _InfoRow(
-                      left: _Info(
-                        Icons.chair_alt_outlined,
-                        'Chair',
-                        'Chair ${a.chair}',
-                      ),
+                      left: a.doctorName != null
+                          ? _Info(
+                              Icons.person_outline_rounded,
+                              'Doctor',
+                              a.doctorName!,
+                            )
+                          : _Info(
+                              Icons.chair_alt_outlined,
+                              'Chair',
+                              'Chair ${a.chair}',
+                            ),
                       right: _Info(
                         Icons.repeat_rounded,
                         'Visit type',
@@ -177,59 +245,124 @@ class AppointmentDetailScreen extends StatelessWidget {
                 ),
               ),
             ),
-          SectionHeader(
-            title: 'Previous visits',
-            trailing: previous.isEmpty ? null : 'Last ${previous.length}',
-          ),
-          if (previous.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'First visit to the clinic.',
-                style: context.text.bodyMedium,
-              ),
+          if (!store.isDemo) ...[
+            SectionHeader(
+              title: 'Previous visits',
+              trailing: apiVisits == null || apiVisits.isEmpty
+                  ? null
+                  : 'Last ${apiVisits.length}',
             ),
-          for (final (i, v) in previous.indexed)
-            FadeSlideIn(
-              index: i + 4,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: AppCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      TintedIcon(
-                        icon: v.service.icon,
-                        color: v.service.category.color,
-                        size: 38,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(v.service.name,
-                                style: context.text.titleSmall),
-                            Text(
-                              v.note ?? formatDate(v.dateTime),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.text.bodySmall,
+            if (_loadingDetail)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (apiVisits == null || apiVisits.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'First visit to the clinic.',
+                  style: context.text.bodyMedium,
+                ),
+              )
+            else
+              for (final (i, v) in apiVisits.indexed)
+                FadeSlideIn(
+                  index: i + 4,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          const TintedIcon(
+                            icon: Icons.medical_services_outlined,
+                            color: AppColors.primary,
+                            size: 38,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(v.serviceName,
+                                    style: context.text.titleSmall),
+                                Text(
+                                  '${v.doctorName} · ${v.status.label}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.text.bodySmall,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          Text(
+                            formatDayMonth(v.dateTime),
+                            style: context.text.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        formatDayMonth(v.dateTime),
-                        style: context.text.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+          ] else ...[
+            SectionHeader(
+              title: 'Previous visits',
+              trailing:
+                  demoPrevious.isEmpty ? null : 'Last ${demoPrevious.length}',
+            ),
+            if (demoPrevious.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'First visit to the clinic.',
+                  style: context.text.bodyMedium,
+                ),
+              ),
+            for (final (i, v) in demoPrevious.indexed)
+              FadeSlideIn(
+                index: i + 4,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        TintedIcon(
+                          icon: v.service.icon,
+                          color: v.service.category.color,
+                          size: 38,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(v.service.name,
+                                  style: context.text.titleSmall),
+                              Text(
+                                v.note ?? formatDate(v.dateTime),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.text.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          formatDayMonth(v.dateTime),
+                          style: context.text.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+          ],
         ],
       ),
       bottomNavigationBar: _ActionBar(appointment: a, store: store),
@@ -294,7 +427,12 @@ class _Header extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${p.ageOn(store.today)} yrs · ${p.gender} · ${p.maskedPhone}',
+                      [
+                        if (p.ageLabel(store.today).isNotEmpty)
+                          p.ageLabel(store.today),
+                        p.gender,
+                        p.maskedPhone,
+                      ].join(' · '),
                       style: const TextStyle(
                           color: Colors.white70, fontSize: 12.5),
                     ),
@@ -506,13 +644,47 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _ActionBar extends StatelessWidget {
+class _ActionBar extends StatefulWidget {
   const _ActionBar({required this.appointment, required this.store});
 
   final Appointment appointment;
   final PracticeStore store;
 
+  @override
+  State<_ActionBar> createState() => _ActionBarState();
+}
+
+class _ActionBarState extends State<_ActionBar> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on PracticeApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _complete(BuildContext context) async {
+    final store = widget.store;
+    final appointment = widget.appointment;
+    if (!store.supportsBilling) {
+      await _run(() async {
+        await store.completeAsync(appointment.id);
+        if (context.mounted) {
+          await showSuccess(context, 'Visit completed');
+        }
+      });
+      return;
+    }
     final invoice = store.complete(appointment.id);
     await _collect(context, invoice.id, completing: true);
   }
@@ -522,6 +694,8 @@ class _ActionBar extends StatelessWidget {
     String invoiceId, {
     bool completing = false,
   }) async {
+    final store = widget.store;
+    final appointment = widget.appointment;
     final invoice = store.invoiceFor(appointment.id)!;
     final input = await showRecordPaymentSheet(
       context,
@@ -549,8 +723,9 @@ class _ActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final a = appointment;
-    final invoice = store.invoiceFor(a.id);
+    final store = widget.store;
+    final a = widget.appointment;
+    final invoice = store.supportsBilling ? store.invoiceFor(a.id) : null;
     final canNoShow = a.status == AppointmentStatus.scheduled ||
         a.status == AppointmentStatus.checkedIn;
     final (String label, IconData icon, VoidCallback onPressed)? primary =
@@ -558,12 +733,12 @@ class _ActionBar extends StatelessWidget {
       AppointmentStatus.scheduled => (
           'Check in',
           Icons.how_to_reg_rounded,
-          () => store.checkIn(a.id),
+          () => _run(() => store.checkInAsync(a.id)),
         ),
       AppointmentStatus.checkedIn => (
           'Start visit',
           Icons.play_arrow_rounded,
-          () => store.startVisit(a.id),
+          () => _run(() => store.startVisitAsync(a.id)),
         ),
       AppointmentStatus.inChair => (
           'Complete visit',
@@ -597,7 +772,9 @@ class _ActionBar extends StatelessWidget {
               if (canNoShow) ...[
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => store.markNoShow(a.id),
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() => store.markNoShowAsync(a.id)),
                     child: const Text('Mark no-show'),
                   ),
                 ),
@@ -605,7 +782,7 @@ class _ActionBar extends StatelessWidget {
               ],
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: primary.$3,
+                  onPressed: _busy ? null : primary.$3,
                   icon: Icon(primary.$2),
                   label: Text(primary.$1),
                 ),

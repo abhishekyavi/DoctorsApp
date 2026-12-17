@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/demo_data.dart';
+import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/fade_slide_route.dart';
 import '../widgets/tooth_icon.dart';
@@ -59,18 +59,18 @@ class _SplashScreenState extends State<SplashScreen>
               const SizedBox(height: AppSpacing.lg),
               FadeTransition(
                 opacity: text,
-                child: const Column(
+                child: Column(
                   children: [
                     Text(
-                      appName,
-                      style: TextStyle(
+                      PracticeScope.read(context).appDisplayName,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    SizedBox(height: 4),
-                    Text(
+                    const SizedBox(height: 4),
+                    const Text(
                       'Your practice, at a glance',
                       style: TextStyle(color: Colors.white70, fontSize: 14),
                     ),

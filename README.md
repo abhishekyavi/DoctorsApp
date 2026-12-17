@@ -102,11 +102,33 @@ navy theme.
 
 Requires Flutter 3.47 or newer (the app imports `package:material_ui`).
 
+### Against the local backend (default)
+
+Start `brightsmile-backend` on `http://localhost:8080` (`local` profile, dev OTP `123456`).
+
+- **USB-connected Android device:** forward port 8080 first:
+  ```bash
+  adb reverse tcp:8080 tcp:8080
+  flutter run --dart-define=CLINIC_SLUG=faciomax
+  ```
+- **Android emulator:**
+  ```bash
+  flutter run \
+    --dart-define=API_BASE_URL=http://10.0.2.2:8080 \
+    --dart-define=CLINIC_SLUG=faciomax
+  ```
+- **Demo mode (offline, no backend):**
+  ```bash
+  flutter run --dart-define=USE_DEMO_DATA=true
+  ```
+
+### Checks and builds
+
 ```bash
 flutter pub get
 flutter analyze
 flutter test
-flutter run -d chrome        # or a connected Android phone
+flutter run -d chrome --dart-define=CLINIC_SLUG=faciomax
 flutter build web
 flutter build apk --release
 ```

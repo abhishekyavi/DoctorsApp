@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/demo_data.dart';
 import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
 import '../widgets/app_card.dart';
 import '../widgets/avatars.dart';
 import '../widgets/fade_slide_route.dart';
@@ -55,37 +56,47 @@ class MoreScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 8),
               InitialsAvatar(
-                initials: dentist.initials,
+                initials: initialsOf(store.doctorDisplayName),
                 color: AppColors.primary,
                 size: 80,
                 ring: true,
               ),
               const SizedBox(height: 12),
               Text(
-                dentist.name,
+                store.doctorDisplayName,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 21,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              Text(
-                dentist.credentials,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  RatingStars(rating: dentist.rating, size: 16),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${dentist.rating} · ${dentist.reviewCount} reviews · '
-                    '${dentist.experienceYears} yrs',
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                  ),
-                ],
-              ),
+              if (store.doctorCredentials.isNotEmpty)
+                Text(
+                  store.doctorCredentials,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              if (store.isDemo) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    RatingStars(rating: dentist.rating, size: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${dentist.rating} · ${dentist.reviewCount} reviews · '
+                      '${dentist.experienceYears} yrs',
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ] else if (store.bookingPrefix.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '${store.clinicDisplayName} · Prefix ${store.bookingPrefix}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                ),
+              ],
             ],
           ),
         ),
@@ -195,8 +206,17 @@ class MoreScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(clinicName, style: context.text.titleSmall),
-                            Text(clinicAddress, style: context.text.bodySmall),
+                            Text(
+                              store.clinicDisplayName,
+                              style: context.text.titleSmall,
+                            ),
+                            if (store.isDemo)
+                              Text(clinicAddress, style: context.text.bodySmall)
+                            else if (store.profile != null)
+                              Text(
+                                '${store.profile!.timezone} · ${store.profile!.role}',
+                                style: context.text.bodySmall,
+                              ),
                           ],
                         ),
                       ),
@@ -207,43 +227,48 @@ class MoreScreen extends StatelessWidget {
             ),
           ),
         ),
-        const SectionHeader(title: 'Demo'),
+        SectionHeader(title: store.isDemo ? 'Demo' : 'Account'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: AppCard(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               children: [
+                if (store.isDemo) ...[
+                  ListTile(
+                    leading: const TintedIcon(
+                      icon: Icons.info_outline_rounded,
+                      color: AppColors.violet,
+                    ),
+                    title:
+                        Text('About this demo', style: context.text.titleSmall),
+                    subtitle: Text(
+                      'All patients, visits and payments are fictional. '
+                      'Nothing is saved or sent anywhere.',
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                  const Divider(indent: 72),
+                  ListTile(
+                    onTap: () => _reset(context, store),
+                    leading: const TintedIcon(
+                      icon: Icons.restart_alt_rounded,
+                      color: AppColors.amber,
+                    ),
+                    title:
+                        Text('Reset demo data', style: context.text.titleSmall),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  const Divider(indent: 72),
+                ],
                 ListTile(
-                  leading: const TintedIcon(
-                    icon: Icons.info_outline_rounded,
-                    color: AppColors.violet,
-                  ),
-                  title:
-                      Text('About this demo', style: context.text.titleSmall),
-                  subtitle: Text(
-                    'All patients, visits and payments are fictional. '
-                    'Nothing is saved or sent anywhere.',
-                    style: context.text.bodySmall,
-                  ),
-                ),
-                const Divider(indent: 72),
-                ListTile(
-                  onTap: () => _reset(context, store),
-                  leading: const TintedIcon(
-                    icon: Icons.restart_alt_rounded,
-                    color: AppColors.amber,
-                  ),
-                  title:
-                      Text('Reset demo data', style: context.text.titleSmall),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                ),
-                const Divider(indent: 72),
-                ListTile(
-                  onTap: () => Navigator.of(context).pushAndRemoveUntil(
-                    fadeSlideRoute(const SignInScreen()),
-                    (_) => false,
-                  ),
+                  onTap: () {
+                    store.signOut();
+                    Navigator.of(context).pushAndRemoveUntil(
+                      fadeSlideRoute(const SignInScreen()),
+                      (_) => false,
+                    );
+                  },
                   leading: const TintedIcon(
                     icon: Icons.logout_rounded,
                     color: AppColors.coral,

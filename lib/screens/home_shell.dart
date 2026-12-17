@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/fade_slide_route.dart';
 import '../widgets/floating_nav_bar.dart';
 import 'add_appointment_sheet.dart';
 import 'more_screen.dart';
 import 'patients_screen.dart';
 import 'payments_screen.dart';
 import 'schedule_screen.dart';
+import 'sign_in_screen.dart';
 import 'today_screen.dart';
 
 /// The signed-in app: five tabs under a floating navigation bar.
@@ -34,6 +37,17 @@ class HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final store = PracticeScope.of(context);
+    if (store.sessionExpired) {
+      store.consumeSessionExpired();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          fadeSlideRoute(const SignInScreen()),
+          (_) => false,
+        );
+      });
+    }
     final pages = [
       TodayScreen(onOpenSchedule: () => select(1)),
       const ScheduleScreen(),
@@ -58,7 +72,7 @@ class HomeShellState extends State<HomeShell> {
         ),
         child: KeyedSubtree(key: ValueKey(_index), child: pages[_index]),
       ),
-      floatingActionButton: _index == 4
+      floatingActionButton: _index == 4 || !store.supportsBooking
           ? null
           : Padding(
               padding: const EdgeInsets.only(bottom: 4),

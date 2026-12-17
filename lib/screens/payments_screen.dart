@@ -20,6 +20,40 @@ class PaymentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = PracticeScope.of(context);
+    if (!store.supportsBilling) {
+      return ListView(
+        padding: const EdgeInsets.only(bottom: AppSpacing.navBarClearance),
+        children: const [
+          GradientHeader(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Payments',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Billing & invoices',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          EmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Coming soon',
+            message:
+                'Invoices and payment tracking will appear here once clinic billing is enabled.',
+          ),
+        ],
+      );
+    }
     final week = store.last7Days;
     final breakdown = store.methodBreakdown;
     final monthTotal = breakdown.values.fold(0, (a, b) => a + b);

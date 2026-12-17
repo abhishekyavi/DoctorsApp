@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hello_world/data/demo_practice_backend.dart';
 import 'package:hello_world/main.dart';
 import 'package:hello_world/widgets/floating_nav_bar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,7 +44,13 @@ void main() {
       tester.view.devicePixelRatio = ratio;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(PracticeApp(clock: clock, themeMode: theme));
+      await tester.pumpWidget(
+        PracticeApp(
+          clock: clock,
+          themeMode: theme,
+          backend: DemoPracticeBackend(clock: clock),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 900));
       await tester.runAsync(() async {});
       final view = tester.binding.renderViews.first;

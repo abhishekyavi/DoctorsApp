@@ -88,7 +88,12 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
                         ),
                       ),
                       Text(
-                        '${p.ageOn(store.today)} yrs · ${p.gender} · ${p.maskedPhone}',
+                        [
+                          if (p.ageLabel(store.today).isNotEmpty)
+                            p.ageLabel(store.today),
+                          p.gender,
+                          p.maskedPhone,
+                        ].join(' · '),
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 12.5,
@@ -118,17 +123,19 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
                             label: 'Visits',
                             value: '${store.totalVisits(p)}',
                           ),
-                          const SizedBox(width: 8),
-                          _StatPill(
-                            label: 'Paid',
-                            value: formatInrCompact(store.paidBy(p)),
-                          ),
-                          const SizedBox(width: 8),
-                          _StatPill(
-                            label: 'Due',
-                            value: formatInrCompact(store.dueOf(p)),
-                            alert: store.dueOf(p) > 0,
-                          ),
+                          if (store.supportsBilling) ...[
+                            const SizedBox(width: 8),
+                            _StatPill(
+                              label: 'Paid',
+                              value: formatInrCompact(store.paidBy(p)),
+                            ),
+                            const SizedBox(width: 8),
+                            _StatPill(
+                              label: 'Due',
+                              value: formatInrCompact(store.dueOf(p)),
+                              alert: store.dueOf(p) > 0,
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -380,8 +387,13 @@ class _Overview extends StatelessWidget {
             child: Column(
               children: [
                 _Line('Phone', patient.maskedPhone),
-                _Line('Email', patient.email),
-                _Line('Date of birth', formatDate(patient.dateOfBirth)),
+                if (patient.email.isNotEmpty) _Line('Email', patient.email),
+                _Line(
+                  'Date of birth',
+                  patient.dateOfBirth == null
+                      ? '—'
+                      : formatDate(patient.dateOfBirth!),
+                ),
                 _Line(
                   'Last visit',
                   last == null ? '—' : formatDate(last.dateTime),
@@ -619,6 +631,13 @@ class _Payments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!store.supportsBilling) {
+      return const EmptyState(
+        icon: Icons.account_balance_wallet_outlined,
+        title: 'Coming soon',
+        message: 'Patient invoices and payments are not enabled yet.',
+      );
+    }
     final invoices = store.invoicesOf(patient);
     final paid = store.paidBy(patient);
     final due = store.dueOf(patient);
