@@ -3,6 +3,8 @@
 This guide walks you through testing the full flow between the Patient app (`clinicbook`) and the Doctor app (`DoctorsApp`) using local Codespaces with a local Spring Boot backend.
 
 > **Note:** Flutter Web runs inside your local browser. Opening a Codespaces preview URL in **Chrome or Edge** on your laptop lets the browser call `http://localhost:8080` on your laptop directly (no ngrok needed). You only need to allow Codespaces in your local backend's CORS.
+>
+> **Shortcut:** To test against the deployed dev backend instead, drop the `--dart-define=API_BASE_URL=...` flags below — both apps default to `https://brightsmile-backend-dev-674105999007.asia-south1.run.app` and section 1 can be skipped.
 
 ## 1. Local Machine — Allow Codespaces CORS & Start Spring Boot
 

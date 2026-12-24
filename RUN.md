@@ -1,8 +1,24 @@
 # Run the Doctor Practice app
 
-## Against the local backend (default)
+## Against the deployed dev backend (default)
 
-Start `brightsmile-backend` on `http://localhost:8080` with the `local` profile (dev OTP `123456`).
+The app points to the Cloud Run dev backend by default:
+
+```
+https://brightsmile-backend-dev-674105999007.asia-south1.run.app
+```
+
+Works on web, desktop, physical devices and the Android emulator with no extra setup:
+
+```bash
+flutter run --dart-define=CLINIC_SLUG=faciomax
+```
+
+Default `API_BASE_URL` is the Cloud Run URL above and default `CLINIC_SLUG` is `faciomax`.
+
+## Against a local backend
+
+Start `brightsmile-backend` on `http://localhost:8080` with the `local` profile (dev OTP `123456`), then override `API_BASE_URL`.
 
 ### Web / desktop / physical Android device (with `adb reverse`)
 
@@ -15,10 +31,10 @@ adb reverse tcp:8080 tcp:8080
 Then run:
 
 ```bash
-flutter run --dart-define=CLINIC_SLUG=faciomax
+flutter run \
+  --dart-define=API_BASE_URL=http://localhost:8080 \
+  --dart-define=CLINIC_SLUG=faciomax
 ```
-
-Default `API_BASE_URL` is `http://localhost:8080` and default `CLINIC_SLUG` is `faciomax`.
 
 ### Android emulator
 

@@ -102,14 +102,27 @@ navy theme.
 
 Requires Flutter 3.47 or newer (the app imports `package:material_ui`).
 
-### Against the local backend (default)
+### Against the deployed dev backend (default)
 
-Start `brightsmile-backend` on `http://localhost:8080` (`local` profile, dev OTP `123456`).
+The app defaults to the Cloud Run dev backend
+(`https://brightsmile-backend-dev-674105999007.asia-south1.run.app`), so this
+works on every platform with no port forwarding:
+
+```bash
+flutter run --dart-define=CLINIC_SLUG=faciomax
+```
+
+### Against a local backend
+
+Start `brightsmile-backend` on `http://localhost:8080` (`local` profile, dev OTP `123456`)
+and override `API_BASE_URL`.
 
 - **USB-connected Android device:** forward port 8080 first:
   ```bash
   adb reverse tcp:8080 tcp:8080
-  flutter run --dart-define=CLINIC_SLUG=faciomax
+  flutter run \
+    --dart-define=API_BASE_URL=http://localhost:8080 \
+    --dart-define=CLINIC_SLUG=faciomax
   ```
 - **Android emulator:**
   ```bash
