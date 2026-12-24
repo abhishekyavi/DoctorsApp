@@ -212,6 +212,7 @@ Appointment parseStaffAppointment(Map<String, dynamic> json) {
   final serviceJson = json['service'] as Map<String, dynamic>;
   final doctorJson = json['doctor'] as Map<String, dynamic>;
   final patientJson = json['patient'] as Map<String, dynamic>;
+  final clinicJson = json['clinic'] as Map<String, dynamic>?;
 
   final patientRemoteId = patientJson['id'] as String;
   final rawGender = patientJson['gender'] as String? ?? 'undisclosed';
@@ -271,6 +272,7 @@ Appointment parseStaffAppointment(Map<String, dynamic> json) {
     concern: json['concern'] as String?,
     isFirstVisit: json['isFirstVisit'] as bool?,
     doctorName: doctorJson['name'] as String?,
+    clinicName: clinicJson?['name'] as String?,
   );
 }
 

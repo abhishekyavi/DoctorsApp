@@ -18,6 +18,7 @@ Map<String, dynamic> _sampleAppointmentJson({
   String patientId = '22222222-2222-2222-2222-000000000001',
   String patientName = 'Aarav Mehta',
   String? dateOfBirth = '1994-05-12',
+  String? clinicName = 'Koramangala Branch',
 }) =>
     {
       'id': id,
@@ -45,6 +46,12 @@ Map<String, dynamic> _sampleAppointmentJson({
         'dateOfBirth': dateOfBirth,
         'alerts': ['Penicillin allergy'],
       },
+      if (clinicName != null)
+        'clinic': {
+          'id': '44444444-4444-4444-4444-000000000001',
+          'name': clinicName,
+          'city': 'Bengaluru',
+        },
       'isFirstVisit': true,
     };
 
@@ -507,5 +514,46 @@ void main() {
         expect(find.text('Rohan Kulkarni'), findsWidgets);
       },
     );
+
+    testWidgets('parses clinic name and shows branch on tile and detail screen',
+        (tester) async {
+      final parsed = parseStaffAppointment(
+        _sampleAppointmentJson(clinicName: 'Koramangala Branch'),
+      );
+      expect(parsed.clinicName, 'Koramangala Branch');
+      expect(
+        parseStaffAppointment(_sampleAppointmentJson(clinicName: null))
+            .clinicName,
+        isNull,
+      );
+
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [parsed],
+      );
+      await tester.pumpWidget(
+        PracticeApp(
+          clock: () => DateTime(2026, 12, 16, 10, 0),
+          backend: fake,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '+919900000004');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '123456');
+      await tester.tap(find.text('Verify & Sign in'));
+      await tester.pumpAndSettle();
+
+      // Shown on appointment list tile
+      expect(find.text('Koramangala Branch'), findsWidgets);
+
+      // Open appointment detail screen and verify Branch row
+      await tester.tap(find.text('Aarav Mehta').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Branch'), findsOneWidget);
+      expect(find.text('Koramangala Branch'), findsOneWidget);
+    });
   });
 }
