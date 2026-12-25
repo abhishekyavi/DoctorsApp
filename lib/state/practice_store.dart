@@ -391,18 +391,33 @@ class PracticeStore extends ChangeNotifier {
   bool isSlotFree(DateTime day, TimeOfDay slot) =>
       appointmentAt(day, slot) == null;
 
-  /// The appointment that starts at, or runs through, [slot] on [day].
-  Appointment? appointmentAt(DateTime day, TimeOfDay slot) {
+  /// The first appointment that starts at, or runs through, [slot] on [day].
+  Appointment? appointmentAt(DateTime day, TimeOfDay slot) =>
+      appointmentsAt(day, slot).firstOrNull;
+
+  /// Every active appointment that starts at, or runs through, [slot] on
+  /// [day]. More than one is possible when the doctor is booked at the same
+  /// time in different clinic branches.
+  List<Appointment> appointmentsAt(DateTime day, TimeOfDay slot) {
     final start = atTime(day, slot);
     final end = start.add(const Duration(minutes: 30));
-    for (final a in appointmentsOn(day)) {
-      if (a.status.blocksSlot &&
-          a.dateTime.isBefore(end) &&
-          a.endTime.isAfter(start)) {
-        return a;
-      }
-    }
-    return null;
+    return [
+      for (final a in appointmentsOn(day))
+        if (a.status.blocksSlot &&
+            a.dateTime.isBefore(end) &&
+            a.endTime.isAfter(start))
+          a,
+    ];
+  }
+
+  /// Distinct clinic branch names across the loaded appointments, sorted.
+  /// Empty in demo mode or for single-branch clinics.
+  List<String> get branchNames {
+    final names = <String>{
+      for (final a in _appointments)
+        if (a.clinicName != null && a.clinicName!.isNotEmpty) a.clinicName!,
+    };
+    return names.toList()..sort();
   }
 
   // ------------------------------------------------------------ patients ---

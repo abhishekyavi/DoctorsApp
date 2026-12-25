@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/demo_data.dart';
 import '../data/demo_generator.dart';
+import '../models/appointment.dart';
 import '../state/practice_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -25,6 +26,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   _View _view = _View.day;
   DateTime? _selected;
 
+  /// Clinic branch to show, or null for all branches.
+  String? _branch;
+
   void _selectDay(PracticeStore store, DateTime day, {bool openDay = false}) {
     final week = store.weekOf(day);
     store.ensureRangeLoaded(week.first, week.last);
@@ -39,6 +43,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final store = PracticeScope.of(context);
     final selected = _selected ?? store.today;
     final week = store.weekOf(selected);
+    final branches = store.branchNames;
+    // Drop a stale filter if that branch no longer has loaded appointments.
+    final branch = branches.contains(_branch) ? _branch : null;
+    final showBranchFilter = branches.length > 1;
     return RefreshIndicator(
       color: AppColors.primary,
       onRefresh: store.refresh,
@@ -99,8 +107,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           day: day,
                           selected: isSameDay(day, selected),
                           isToday: isSameDay(day, store.today),
-                          count: store.bookedCountOn(day),
-                          closed: !store.isOpen(day),
+                          count: _bookedOn(store, day, branch).length,
+                          closed: !store.isOpen(day) &&
+                              _bookedOn(store, day, branch).isEmpty,
                           onTap: () => _selectDay(store, day, openDay: true),
                         ),
                       ),
@@ -111,6 +120,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     ),
                   ],
                 ),
+                if (showBranchFilter) ...[
+                  const SizedBox(height: 14),
+                  _BranchFilter(
+                    branches: branches,
+                    selected: branch,
+                    onChanged: (b) => setState(() => _branch = b),
+                  ),
+                ],
               ],
             ),
           ),
@@ -119,16 +136,124 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 250),
               child: _view == _View.day
-                  ? _DayView(key: ValueKey(selected), day: selected, store: store)
+                  ? _DayView(
+                      key: ValueKey('d$selected$branch'),
+                      day: selected,
+                      store: store,
+                      branch: branch,
+                      showBranch: branches.isNotEmpty,
+                    )
                   : _WeekView(
-                      key: ValueKey('w$selected'),
+                      key: ValueKey('w$selected$branch'),
                       week: week,
                       store: store,
+                      branch: branch,
                       onOpenDay: (d) => _selectDay(store, d, openDay: true),
                     ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Active appointments on [day], optionally restricted to one [branch].
+List<Appointment> _bookedOn(PracticeStore store, DateTime day, String? branch) {
+  return [
+    for (final a in store.appointmentsOn(day))
+      if (a.status.blocksSlot && (branch == null || a.clinicName == branch)) a,
+  ];
+}
+
+class _BranchFilter extends StatelessWidget {
+  const _BranchFilter({
+    required this.branches,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<String> branches;
+  final String? selected;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _BranchChip(
+            label: 'All branches',
+            selected: selected == null,
+            onTap: () => onChanged(null),
+          ),
+          for (final b in branches) ...[
+            const SizedBox(width: 8),
+            _BranchChip(
+              label: b,
+              selected: selected == b,
+              onTap: () => onChanged(b),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BranchChip extends StatelessWidget {
+  const _BranchChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.location_on_outlined,
+                size: 14,
+                color: selected ? AppColors.navy : Colors.white,
+              ),
+              const SizedBox(width: 4),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? AppColors.navy : Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -293,14 +418,27 @@ class _DayTile extends StatelessWidget {
 }
 
 class _DayView extends StatelessWidget {
-  const _DayView({super.key, required this.day, required this.store});
+  const _DayView({
+    super.key,
+    required this.day,
+    required this.store,
+    this.branch,
+    this.showBranch = false,
+  });
 
   final DateTime day;
   final PracticeStore store;
 
+  /// Only show appointments at this clinic branch; null shows all.
+  final String? branch;
+
+  /// Whether to label each appointment card with its branch.
+  final bool showBranch;
+
   @override
   Widget build(BuildContext context) {
-    if (!store.isOpen(day)) {
+    final booked = _bookedOn(store, day, branch);
+    if (!store.isOpen(day) && booked.isEmpty) {
       return const EmptyState(
         icon: Icons.weekend_outlined,
         title: 'Clinic closed on Sundays',
@@ -308,10 +446,13 @@ class _DayView extends StatelessWidget {
       );
     }
     final slots = slotsForDay(day);
-    final booked = store
-        .appointmentsOn(day)
-        .where((a) => a.status.blocksSlot)
-        .toList();
+    // Real bookings may start outside the standard grid (e.g. 4:00 PM or a
+    // Saturday evening), so add a row for every start time the grid lacks.
+    final rowTimes = <TimeOfDay>{
+      ...slots,
+      for (final a in booked) TimeOfDay.fromDateTime(a.dateTime),
+    }.toList()
+      ..sort(_compareTimes);
     final free = slots.where((s) => store.isSlotFree(day, s)).length;
     final expected = booked.fold(0, (sum, a) => sum + a.service.price);
     final children = <Widget>[
@@ -357,9 +498,12 @@ class _DayView extends StatelessWidget {
       ),
     ];
     var index = 0;
-    for (final group in slotGroups) {
-      final groupSlots = group.slots.where(slots.contains).toList();
-      if (groupSlots.isEmpty) continue;
+    for (final (gi, group) in slotGroups.indexed) {
+      final groupTimes = [
+        for (final t in rowTimes)
+          if (_groupIndexFor(t) == gi) t,
+      ];
+      if (groupTimes.isEmpty) continue;
       children.add(
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
@@ -372,11 +516,27 @@ class _DayView extends StatelessWidget {
           ),
         ),
       );
-      for (final slot in groupSlots) {
+      for (final time in groupTimes) {
+        final start = atTime(day, time);
         children.add(
           FadeSlideIn(
             index: index++,
-            child: _SlotRow(day: day, slot: slot, store: store),
+            child: _SlotRow(
+              day: day,
+              slot: time,
+              store: store,
+              isGridSlot: slots.contains(time),
+              starting: [
+                for (final a in booked)
+                  if (a.dateTime == start) a,
+              ],
+              continuing: [
+                for (final a in booked)
+                  if (a.dateTime.isBefore(start) && a.endTime.isAfter(start))
+                    a,
+              ],
+              showBranch: showBranch,
+            ),
           ),
         );
       }
@@ -388,24 +548,56 @@ class _DayView extends StatelessWidget {
   }
 }
 
+int _compareTimes(TimeOfDay a, TimeOfDay b) =>
+    (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute);
+
+/// Index of the [slotGroups] entry (Morning/Afternoon/Evening) a time
+/// belongs to: the last group whose first slot is not after [t].
+int _groupIndexFor(TimeOfDay t) {
+  var result = 0;
+  for (final (i, group) in slotGroups.indexed) {
+    if (_compareTimes(group.slots.first, t) <= 0) result = i;
+  }
+  return result;
+}
+
 class _SlotRow extends StatelessWidget {
-  const _SlotRow({required this.day, required this.slot, required this.store});
+  const _SlotRow({
+    required this.day,
+    required this.slot,
+    required this.store,
+    required this.isGridSlot,
+    required this.starting,
+    required this.continuing,
+    this.showBranch = false,
+  });
 
   final DateTime day;
   final TimeOfDay slot;
   final PracticeStore store;
 
+  /// False for rows added only because an appointment starts at this time.
+  final bool isGridSlot;
+
+  /// Appointments starting exactly at [slot]; several when the doctor is
+  /// booked at the same time in different branches.
+  final List<Appointment> starting;
+
+  /// Appointments that started earlier and are still running at [slot].
+  final List<Appointment> continuing;
+
+  final bool showBranch;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final start = atTime(day, slot);
-    final a = store.appointmentAt(day, slot);
-    final isStart = a != null && a.dateTime == start;
+    final isStart = starting.isNotEmpty;
     final past = !start.isAfter(store.now);
 
     Widget body;
-    if (a == null) {
-      final canBook = !past && store.supportsBooking;
+    if (starting.isEmpty && continuing.isEmpty) {
+      final canBook = !past && store.supportsBooking && isGridSlot;
       body = GestureDetector(
         onTap: !canBook
             ? null
@@ -434,67 +626,40 @@ class _SlotRow extends StatelessWidget {
           ),
         ),
       );
-    } else if (!isStart) {
-      body = Container(
-        height: 28,
-        margin: const EdgeInsets.only(left: 18),
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              color: statusColor(a.status).withValues(alpha: 0.5),
-              width: 3,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.only(left: 10),
-        alignment: Alignment.centerLeft,
-        child: Text(
-          '${a.patient.firstName} continues',
-          style: context.text.bodySmall,
-        ),
-      );
     } else {
-      body = AppCard(
-        padding: const EdgeInsets.all(12),
-        onTap: () => openAppointment(context, a),
-        child: Row(
-          children: [
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, a) in starting.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+              child: _AppointmentCard(appointment: a, showBranch: showBranch),
+            ),
+          for (final a in continuing)
             Container(
-              width: 4,
-              height: 40,
+              height: 28,
+              margin: EdgeInsets.only(left: 18, top: isStart ? 4 : 0),
               decoration: BoxDecoration(
-                color: statusColor(a.status),
-                borderRadius: BorderRadius.circular(99),
+                border: Border(
+                  left: BorderSide(
+                    color: statusColor(a.status).withValues(alpha: 0.5),
+                    width: 3,
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.only(left: 10),
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${a.patient.firstName} continues',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.bodySmall,
               ),
             ),
-            const SizedBox(width: 10),
-            PatientAvatar(patient: a.patient, size: 36),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    a.patient.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.titleSmall,
-                  ),
-                  Text(
-                    '${a.service.name} · ${a.service.durationLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            StatusChip(status: a.status, dense: true),
-          ],
-        ),
+        ],
       );
     }
+    final emptyRow = starting.isEmpty && continuing.isEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Row(
@@ -503,7 +668,7 @@ class _SlotRow extends StatelessWidget {
           SizedBox(
             width: 64,
             child: Padding(
-              padding: EdgeInsets.only(top: a == null || isStart ? 12 : 4),
+              padding: EdgeInsets.only(top: emptyRow || isStart ? 12 : 4),
               child: Text(
                 formatClock(start),
                 style: context.text.bodySmall?.copyWith(
@@ -520,21 +685,89 @@ class _SlotRow extends StatelessWidget {
   }
 }
 
+class _AppointmentCard extends StatelessWidget {
+  const _AppointmentCard({required this.appointment, this.showBranch = false});
+
+  final Appointment appointment;
+  final bool showBranch;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = appointment;
+    final branch = a.clinicName;
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      onTap: () => openAppointment(context, a),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 40,
+            decoration: BoxDecoration(
+              color: statusColor(a.status),
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          const SizedBox(width: 10),
+          PatientAvatar(patient: a.patient, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  a.patient.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.titleSmall,
+                ),
+                Text(
+                  '${a.service.name} · ${a.service.durationLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall,
+                ),
+                if (showBranch && branch != null && branch.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: TagPill(
+                      label: branch,
+                      color: AppColors.primary,
+                      icon: Icons.location_on_outlined,
+                      dense: true,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          StatusChip(status: a.status, dense: true),
+        ],
+      ),
+    );
+  }
+}
+
 class _WeekView extends StatelessWidget {
   const _WeekView({
     super.key,
     required this.week,
     required this.store,
     required this.onOpenDay,
+    this.branch,
   });
 
   final List<DateTime> week;
   final PracticeStore store;
   final ValueChanged<DateTime> onOpenDay;
+  final String? branch;
 
   @override
   Widget build(BuildContext context) {
-    final total = week.fold(0, (sum, d) => sum + store.bookedCountOn(d));
+    final total = week.fold(
+      0,
+      (sum, d) => sum + _bookedOn(store, d, branch).length,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -550,7 +783,12 @@ class _WeekView extends StatelessWidget {
             index: i,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: _WeekDayCard(day: day, store: store, onOpen: onOpenDay),
+              child: _WeekDayCard(
+                day: day,
+                store: store,
+                branch: branch,
+                onOpen: onOpenDay,
+              ),
             ),
           ),
       ],
@@ -563,21 +801,20 @@ class _WeekDayCard extends StatelessWidget {
     required this.day,
     required this.store,
     required this.onOpen,
+    this.branch,
   });
 
   final DateTime day;
   final PracticeStore store;
   final ValueChanged<DateTime> onOpen;
+  final String? branch;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final list = store
-        .appointmentsOn(day)
-        .where((a) => a.status.blocksSlot)
-        .toList();
+    final list = _bookedOn(store, day, branch);
     final isToday = isSameDay(day, store.today);
-    final closed = !store.isOpen(day);
+    final closed = !store.isOpen(day) && list.isEmpty;
     final expected = list.fold(0, (sum, a) => sum + a.service.price);
     return AppCard(
       onTap: closed ? null : () => onOpen(day),
