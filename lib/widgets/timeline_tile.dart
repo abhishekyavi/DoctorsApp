@@ -86,6 +86,13 @@ class TimelineTile extends StatelessWidget {
                     children: [
                       StatusChip(status: a.status, dense: true),
                       PatientTypeBadge(isNew: isNew),
+                      if (a.clinicName != null && a.clinicName!.isNotEmpty)
+                        TagPill(
+                          label: a.clinicName!,
+                          color: AppColors.primary,
+                          icon: Icons.location_on_outlined,
+                          dense: true,
+                        ),
                       if (a.patient.alerts.isNotEmpty)
                         const TagPill(
                           label: 'Alert',

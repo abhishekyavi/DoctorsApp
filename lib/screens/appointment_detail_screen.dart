@@ -164,8 +164,17 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                               'Treatment',
                               a.sittingLabel!,
                             ),
-                      last: true,
+                      last: a.clinicName == null || a.clinicName!.isEmpty,
                     ),
+                    if (a.clinicName != null && a.clinicName!.isNotEmpty)
+                      _InfoRow(
+                        left: _Info(
+                          Icons.location_on_outlined,
+                          'Branch',
+                          a.clinicName!,
+                        ),
+                        last: true,
+                      ),
                   ],
                 ),
               ),

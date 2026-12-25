@@ -45,6 +45,7 @@ class Appointment {
     this.totalSittings,
     this.isFirstVisit,
     this.doctorName,
+    this.clinicName,
   });
 
   /// Booking ID, e.g. "BS-3012" or "FM-1001".
@@ -73,6 +74,9 @@ class Appointment {
   /// Treating doctor's display name from the API.
   final String? doctorName;
 
+  /// Clinic branch name from the API (`clinic.name`); null in demo mode.
+  final String? clinicName;
+
   DateTime get endTime =>
       dateTime.add(Duration(minutes: service.durationMinutes));
 
@@ -95,5 +99,6 @@ class Appointment {
         totalSittings: totalSittings,
         isFirstVisit: isFirstVisit,
         doctorName: doctorName,
+        clinicName: clinicName,
       );
 }

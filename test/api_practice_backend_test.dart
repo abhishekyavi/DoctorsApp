@@ -18,6 +18,7 @@ Map<String, dynamic> _sampleAppointmentJson({
   String patientId = '22222222-2222-2222-2222-000000000001',
   String patientName = 'Aarav Mehta',
   String? dateOfBirth = '1994-05-12',
+  String? clinicName = 'Koramangala Branch',
 }) =>
     {
       'id': id,
@@ -45,6 +46,12 @@ Map<String, dynamic> _sampleAppointmentJson({
         'dateOfBirth': dateOfBirth,
         'alerts': ['Penicillin allergy'],
       },
+      if (clinicName != null)
+        'clinic': {
+          'id': '44444444-4444-4444-4444-000000000001',
+          'name': clinicName,
+          'city': 'Bengaluru',
+        },
       'isFirstVisit': true,
     };
 
@@ -507,5 +514,127 @@ void main() {
         expect(find.text('Rohan Kulkarni'), findsWidgets);
       },
     );
+
+    testWidgets('parses clinic name and shows branch on tile and detail screen',
+        (tester) async {
+      final parsed = parseStaffAppointment(
+        _sampleAppointmentJson(clinicName: 'Koramangala Branch'),
+      );
+      expect(parsed.clinicName, 'Koramangala Branch');
+      expect(
+        parseStaffAppointment(_sampleAppointmentJson(clinicName: null))
+            .clinicName,
+        isNull,
+      );
+
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [parsed],
+      );
+      await tester.pumpWidget(
+        PracticeApp(
+          clock: () => DateTime(2026, 12, 16, 10, 0),
+          backend: fake,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '+919900000004');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '123456');
+      await tester.tap(find.text('Verify & Sign in'));
+      await tester.pumpAndSettle();
+
+      // Shown on appointment list tile
+      expect(find.text('Koramangala Branch'), findsWidgets);
+
+      // Open appointment detail screen and verify Branch row
+      await tester.tap(find.text('Aarav Mehta').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Branch'), findsOneWidget);
+      expect(find.text('Koramangala Branch'), findsOneWidget);
+    });
+
+    testWidgets(
+        'schedule shows every branch, same-time bookings and off-grid times',
+        (tester) async {
+      // Same doctor, same slot, two branches; plus an evening booking that
+      // starts outside the standard 30-minute grid.
+      final madiwala = parseStaffAppointment(_sampleAppointmentJson(
+        id: 'a-1',
+        bookingCode: 'FM-2001',
+        startsAt: '2026-12-16T11:00:00+05:30',
+        patientId: 'p-1',
+        patientName: 'Aarav Mehta',
+        clinicName: 'FacioMax Madiwala',
+      ));
+      final indiranagar = parseStaffAppointment(_sampleAppointmentJson(
+        id: 'a-2',
+        bookingCode: 'FM-2002',
+        startsAt: '2026-12-16T11:00:00+05:30',
+        patientId: 'p-2',
+        patientName: 'Priya Nair',
+        clinicName: 'FacioMax Indiranagar',
+      ));
+      final evening = parseStaffAppointment(_sampleAppointmentJson(
+        id: 'a-3',
+        bookingCode: 'FM-2003',
+        startsAt: '2026-12-16T16:30:00+05:30',
+        patientId: 'p-3',
+        patientName: 'Rohan Kulkarni',
+        clinicName: 'FacioMax Indiranagar',
+      ));
+      final fake = _FakePracticeBackend(
+        profile: _drSunilProfile,
+        initialAppointments: [madiwala, indiranagar, evening],
+      );
+      tester.view.physicalSize = const Size(390, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        PracticeApp(
+          clock: () => DateTime(2026, 12, 16, 10, 0),
+          backend: fake,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '+919900000004');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '123456');
+      await tester.tap(find.text('Verify & Sign in'));
+      await tester.pumpAndSettle();
+
+      final store =
+          PracticeScope.read(tester.element(find.byType(Scaffold).last));
+      expect(store.branchNames, ['FacioMax Indiranagar', 'FacioMax Madiwala']);
+      expect(
+        store.appointmentsAt(
+          DateTime(2026, 12, 16),
+          const TimeOfDay(hour: 11, minute: 0),
+        ),
+        hasLength(2),
+      );
+
+      await tester.tap(find.text('Schedule'));
+      await tester.pumpAndSettle();
+
+      // All three bookings render, including the 4:30 PM off-grid one.
+      expect(find.text('3 booked'), findsOneWidget);
+      expect(find.text('Aarav Mehta'), findsOneWidget);
+      expect(find.text('Priya Nair'), findsOneWidget);
+      expect(find.text('Rohan Kulkarni'), findsOneWidget);
+      expect(find.text('4:30 PM'), findsOneWidget);
+      expect(find.text('All branches'), findsOneWidget);
+
+      // Filtering to one branch hides the other branch's booking.
+      await tester.tap(find.text('FacioMax Indiranagar').first);
+      await tester.pumpAndSettle();
+      expect(find.text('2 booked'), findsOneWidget);
+      expect(find.text('Aarav Mehta'), findsNothing);
+      expect(find.text('Priya Nair'), findsOneWidget);
+      expect(find.text('Rohan Kulkarni'), findsOneWidget);
+    });
   });
 }

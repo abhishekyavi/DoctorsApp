@@ -76,6 +76,50 @@ Open the forwarded port `8082` link in a second tab in the same browser.
 - First booking should show **Completed**
 - Second booking should show **Missed**
 
+## 5. Dr. Sharma (Two Branches)
+
+Sharma Dental Care (slug `dr-sharma`) has branches in **Ashok Nagar** and **Indiranagar**.
+
+> **Use the deployed dev backend:** leave out `--dart-define=API_BASE_URL=...`. The local demo seed only has the Ashok Nagar branch.
+
+### Doctor app (`DoctorsApp`)
+
+Build the web app and serve it:
+
+```bash
+flutter pub get
+flutter build web --dart-define=CLINIC_SLUG=dr-sharma
+python3 -m http.server 8082 --bind 0.0.0.0 --directory build/web
+```
+
+Or, during development, run it without a separate build step:
+
+```bash
+flutter run -d web-server --web-hostname=0.0.0.0 --web-port=8082 \
+  --dart-define=CLINIC_SLUG=dr-sharma
+```
+
+Open the forwarded port `8082` link. Use one of the two options at a time, as both use the same port.
+
+The slug is fixed at build time, so rebuild to switch between `dr-sharma` and `faciomax`.
+
+### Patient app (`clinicbook`)
+
+Branch selection is on `feature/multi-branch-booking`:
+
+```bash
+git checkout feature/multi-branch-booking
+flutter run -d web-server --web-hostname=0.0.0.0 --web-port=8081 \
+  -t lib/main_drsharma.dart
+```
+
+### Test both branches
+
+1. In `clinicbook`, book one appointment at Ashok Nagar and one at Indiranagar. Both should return `SD-xxxx` codes.
+2. In `DoctorsApp`, sign in as Dr. Rohit Sharma with `+919900000002` and OTP `123456`.
+3. Open **Schedule** and select the booked date. Both bookings should show their branch name.
+4. Use the **All branches / Ashok Nagar / Indiranagar** chips to filter. The chips appear once the loaded appointments include both branches.
+
 ## Tips
 
 - Use **Chrome or Edge** — Safari blocks `http://localhost` requests from `https://*.app.github.dev`
